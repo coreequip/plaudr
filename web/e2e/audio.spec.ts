@@ -142,6 +142,8 @@ test('Debug-Panel zeigt RTT und Verbindungsart je Teilnehmer', async ({ browser 
   await expect(row).toContainText('host', { timeout: 5000 });
   await expect(row.locator('td[data-k="rttMs"]')).toHaveText(/^\d+(,\d)? ms$/, { timeout: 5000 });
   await expect(row.locator('td[data-k="estimateMs"]')).toHaveText(/^\d+(,\d)? ms$/, { timeout: 5000 });
+  await expect(row.locator('td[data-k="playback"]')).toHaveText('läuft · 100 %', { timeout: 5000 });
+  await expect(a.locator('#debug-output')).toContainText('Ausgabe:');
   await expect(a.locator('#debug-preroll')).toBeChecked();
   await a.locator('#debug-preroll').uncheck();
   expect(await a.evaluate(() => JSON.parse(localStorage.getItem('plaudr.audio')!).preroll)).toBe(false);
