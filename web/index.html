@@ -171,6 +171,25 @@
             </div>
           </section>
 
+          <section class="set-card" aria-labelledby="set-mute">
+            <span id="set-mute" class="section-label">STUMM SCHALTEN</span>
+            <span id="mute-info" class="set-text">Taste M, solange plaudr im Vordergrund ist.</span>
+            <div id="mute-desktop" class="ptt-desktop" hidden>
+              <div class="ptt-key-row">
+                <div class="ptt-key-text">
+                  <span class="ptt-key-title">Globale Taste</span>
+                  <span class="hint">schaltet stumm und zurück, auch wenn plaudr im Hintergrund ist</span>
+                </div>
+                <kbd id="mute-key" class="ptt-key">keine Taste</kbd>
+              </div>
+              <div class="row">
+                <button id="mute-record" class="outline tall grow-1" aria-describedby="mute-key-error">Neue Taste aufnehmen</button>
+                <button id="mute-remove" class="tall">Entfernen</button>
+              </div>
+              <span id="mute-key-error" class="field-error" role="alert" hidden></span>
+            </div>
+          </section>
+
           <section class="set-card" aria-labelledby="set-mic">
             <span id="set-mic" class="section-label">MIKROFON</span>
             <label class="set-field">

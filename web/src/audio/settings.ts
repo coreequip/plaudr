@@ -39,3 +39,10 @@ export function saveAudioSettings(s: AudioSettings, storage?: Storage): void {
     /* privater Modus: Einstellungen werden nicht gemerkt */
   }
 }
+
+export type VoiceMode = Exclude<SpeakMode, 'muted'>;
+
+/** Stumm umschalten (Tray, Stummtaste): an merkt sich den Modus davor, aus kehrt dorthin zurück. */
+export function toggleMuted(mode: SpeakMode, lastVoice: VoiceMode): { mode: SpeakMode; lastVoice: VoiceMode } {
+  return mode === 'muted' ? { mode: lastVoice, lastVoice } : { mode: 'muted', lastVoice: mode };
+}

@@ -1,5 +1,5 @@
 import type { Capture } from '../audio/pipeline';
-import { bindPttKeys } from '../audio/ptt-keys';
+import { bindMuteKey, bindPttKeys } from '../audio/ptt-keys';
 import { PttButton } from './ptt-button';
 import type { AudioSettings } from '../audio/settings';
 import type { SpeakMode } from '../audio/gate';
@@ -22,6 +22,8 @@ export interface ControlsOptions {
   setSettings: (p: Partial<AudioSettings>) => Promise<void>;
   /** Bezeichnung der globalen Taste im Desktop-Client (etwa „⌥ Leertaste“); null ohne. */
   globalKey?: () => string | null;
+  /** Taste M: Stumm umschalten. */
+  toggleMute?: () => void;
 }
 
 /** Hinweis unter dem PTT-Knopf: Leertaste, oder im Desktop-Client die globale Taste. */
@@ -108,7 +110,12 @@ export function initControls(o: ControlsOptions): Controls {
   ptt.oncontextmenu = (e) => e.preventDefault();
   // Die Leertaste bleibt reines Halten; ihr Loslassen löst auch eine eingerastete Taste.
   const press = (p: boolean) => (p ? apply(true) : (cancel(), apply(false)));
-  const unbindKeys = bindPttKeys(window, press, isTyping, isPtt);
+  const unbindPtt = bindPttKeys(window, press, isTyping, isPtt);
+  const unbindMute = o.toggleMute ? bindMuteKey(window, o.toggleMute, isTyping) : () => {};
+  const unbindKeys = () => {
+    unbindPtt();
+    unbindMute();
+  };
   // Ohne echte Tastatur und Maus (Telefon, Tablet) gibt es keine Leertaste zu erwähnen.
   hint.hidden = !matchMedia('(hover: hover) and (pointer: fine)').matches;
 

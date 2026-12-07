@@ -135,20 +135,14 @@ export interface ShortcutApi {
 }
 
 /**
- * Globale Push-to-Talk-Taste: Halten sendet, Loslassen beendet, wie die Leertaste (kein Einrasten).
- * Meldet nur Wechsel. Darf nie „gedrückt“ hängen bleiben: Kürzelwechsel, Entfernen und release() lösen immer.
- * Pressed außerhalb von Push-to-Talk wird ignoriert, Released kommt immer durch.
+ * Eine global registrierte Taste: belegt, wechselt und entfernt sie. Was ein Druck bewirkt, legt die Unterklasse fest.
+ * Späte Ereignisse einer abgelösten Taste kommen nicht mehr an.
  */
-export class GlobalPtt {
+abstract class GlobalKey {
   /** Die registrierte Taste; null, wenn keine registriert ist. */
   current: string | null = null;
-  private pressed = false;
 
-  constructor(
-    private readonly api: ShortcutApi,
-    private readonly onPressed: (b: boolean) => void,
-    private readonly isActive: () => boolean,
-  ) {}
+  constructor(private readonly api: ShortcutApi) {}
 
   /**
    * Belegt eine neue Taste (null entfernt). Die neue wird registriert, bevor die alte abgemeldet wird: Ist sie
@@ -160,7 +154,9 @@ export class GlobalPtt {
     const old = this.current;
     if (accel) {
       try {
-        await this.api.register(accel, (s) => this.handle(accel, s));
+        await this.api.register(accel, (s) => {
+          if (accel === this.current) this.handle(s);
+        });
       } catch (err) {
         console.warn('[plaudr] Taste nicht belegbar', accel, err);
         return { ok: false };
@@ -179,14 +175,34 @@ export class GlobalPtt {
     return { ok: true };
   }
 
+  /** Nur für Tasten mit Haltezustand: gilt als losgelassen. */
+  release(): void {}
+
+  protected abstract handle(state: 'Pressed' | 'Released'): void;
+}
+
+/**
+ * Globale Push-to-Talk-Taste: Halten sendet, Loslassen beendet, wie die Leertaste (kein Einrasten).
+ * Meldet nur Wechsel. Darf nie „gedrückt“ hängen bleiben: Kürzelwechsel, Entfernen und release() lösen immer.
+ * Pressed außerhalb von Push-to-Talk wird ignoriert, Released kommt immer durch.
+ */
+export class GlobalPtt extends GlobalKey {
+  private pressed = false;
+
+  constructor(
+    api: ShortcutApi,
+    private readonly onPressed: (b: boolean) => void,
+    private readonly isActive: () => boolean,
+  ) {
+    super(api);
+  }
+
   /** Moduswechsel, Gespräch verlassen: gilt als losgelassen. */
-  release(): void {
+  override release(): void {
     this.change(false);
   }
 
-  private handle(accel: string, state: 'Pressed' | 'Released'): void {
-    // Späte Ereignisse einer abgelösten Taste zählen nicht mehr.
-    if (accel !== this.current) return;
+  protected handle(state: 'Pressed' | 'Released'): void {
     if (state === 'Released') return this.change(false);
     if (this.isActive()) this.change(true);
   }
@@ -195,5 +211,20 @@ export class GlobalPtt {
     if (p === this.pressed) return;
     this.pressed = p;
     this.onPressed(p);
+  }
+}
+
+/** Globale Umschalttaste (Stumm): Jeder Druck löst einmal aus, nur solange isActive gilt; Loslassen zählt nicht. */
+export class GlobalToggle extends GlobalKey {
+  constructor(
+    api: ShortcutApi,
+    private readonly onPress: () => void,
+    private readonly isActive: () => boolean,
+  ) {
+    super(api);
+  }
+
+  protected handle(state: 'Pressed' | 'Released'): void {
+    if (state === 'Pressed' && this.isActive()) this.onPress();
   }
 }

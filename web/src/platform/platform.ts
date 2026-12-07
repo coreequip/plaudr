@@ -13,13 +13,15 @@ export interface AppState {
 export interface AppActions {
   setMode(m: SpeakMode): void;
   setPressed(b: boolean): void;
+  /** Stumm an, oder zurück in den Modus davor (Tray, globale Stummtaste). */
+  toggleMute(): void;
   /** Verlässt den Raum und löst danach auf, ohne die Seite zu wechseln. */
   leave(): Promise<void>;
   showWindow?(): void;
 }
 
-/** Globale Push-to-Talk-Taste (nur Desktop). */
-export interface PttShortcut {
+/** Globale Taste (nur Desktop): Push-to-Talk oder Stumm umschalten. */
+export interface Shortcut {
   /** Gespeicherte Taste im Tauri-Format, auch wenn sie sich nicht belegen ließ. */
   current(): string | null;
   /** false: Die gespeicherte Taste ist von einem anderen Programm vergeben und wirkt nicht. */
@@ -48,7 +50,9 @@ export interface Platform {
   /** Wird bei jedem Wechsel des App-Zustands aufgerufen (Tray, globale Taste). Im Browser leer. */
   update(s: AppState): void;
   /** Nur im Desktop-Client. */
-  readonly pttShortcut?: PttShortcut;
+  readonly pttShortcut?: Shortcut;
+  /** Nur im Desktop-Client: globale Taste zum Umschalten von Stumm. */
+  readonly muteShortcut?: Shortcut;
   /** Nur im Desktop-Client. */
   readonly autostart?: Autostart;
   /**

@@ -1,5 +1,5 @@
-import { beforeEach, expect, test } from 'vitest';
-import { bindPttKeys } from './ptt-keys';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { bindMuteKey, bindPttKeys } from './ptt-keys';
 
 let target: EventTarget;
 let changes: boolean[];
@@ -90,4 +90,36 @@ test('Loslassen kommt auch an, wenn der PTT-Modus inzwischen verlassen wurde', (
   active = false;
   key('keyup');
   expect(changes).toEqual([true, false]);
+});
+
+describe('bindMuteKey', () => {
+  let presses: number;
+  let tgt: EventTarget;
+  let typingM: boolean;
+  const press = (code: string, extra: Partial<{ repeat: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => {
+    const e = Object.assign(new Event('keydown', { cancelable: true }), { code, repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...extra });
+    tgt.dispatchEvent(e);
+    return e;
+  };
+  beforeEach(() => {
+    presses = 0;
+    tgt = new EventTarget();
+    typingM = false;
+    bindMuteKey(tgt, () => presses++, () => typingM);
+  });
+  test('M schaltet um und wird abgefangen', () => {
+    expect(press('KeyM').defaultPrevented).toBe(true);
+    expect(presses).toBe(1);
+  });
+  test('Auto-Repeat, Modifikatoren, Tippen und andere Tasten zählen nicht', () => {
+    press('KeyM', { repeat: true });
+    press('KeyM', { ctrlKey: true });
+    press('KeyM', { metaKey: true });
+    press('KeyM', { altKey: true });
+    press('KeyM', { shiftKey: true });
+    press('KeyN');
+    typingM = true;
+    expect(press('KeyM').defaultPrevented).toBe(false);
+    expect(presses).toBe(0);
+  });
 });

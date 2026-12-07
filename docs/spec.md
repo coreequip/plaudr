@@ -371,13 +371,15 @@ Direkt nach dem MVP. Nur zwischen gerade verbundenen Teilnehmern, über WebRTC.
 Mehrstündiges Gespräch (Firefox unter Windows und die Windows-App) lief gut. Daraus diese Punkte,
 die kleinen zuerst (M6), die großen als eigene Meilensteine (P2, P3).
 
-### 14.1 Globale Stummtaste (Desktop) · klein
+### 14.1 Globale Stummtaste (Desktop) · klein · umgesetzt
 
 - Zweite globale Taste neben PTT über `tauri-plugin-global-shortcut`, frei belegbar in den
   Desktop-Einstellungen, ohne Vorbelegung.
 - Schaltet um: Stumm an, beim nächsten Druck zurück in den Modus davor (Automatisch oder PTT).
-- Im Browser dieselbe Funktion als Taste bei fokussiertem Tab (Vorschlag: `M`, außerhalb von
-  Eingabefeldern).
+- Im Browser dieselbe Funktion als Taste `M` bei fokussiertem Tab (ohne Modifikatoren, außerhalb von
+  Eingabefeldern); im Desktop-Client gilt `M` im Fenster zusätzlich.
+- Tray „Stumm schalten“, globale Taste und `M` teilen sich den gemerkten Modus davor. PTT- und Stummtaste
+  dürfen nicht dieselbe Taste sein; die Einstellungen lehnen das mit Hinweis ab.
 
 ### 14.2 AFK · klein
 
@@ -391,13 +393,15 @@ die kleinen zuerst (M6), die großen als eigene Meilensteine (P2, P3).
 ### 14.3 Akustische Rückmeldung · klein
 
 - Kurze, leise Töne, untereinander unterscheidbar, lokal erzeugt per WebAudio (Oszillator mit
-  Hüllkurve, keine Audiodateien, kein Gewicht im Bündel). Vorschlag:
+  Hüllkurve, keine Audiodateien, kein Gewicht im Bündel). Drei Klangfarben zur Wahl (Weich: Sinus;
+  Glas: Dreieck mit leiser Oktave, Standard; Holz: Sinus mit kurzem Ausklang und Oktave) oder Aus.
+  Tonfolgen:
   - Stumm an: ein tiefer Blip; Stumm aus: ein höherer Blip
   - jemand kommt: zwei Töne aufwärts; jemand geht: zwei Töne abwärts
   - selbst auflegen: drei Töne abwärts
   - AFK an und aus: wie Stumm, aber gedoppelt
 - Gehen nur lokal raus, nie ins Mikrofon (eigener Ausgang, nicht durch die Aufnahmekette).
-- Schalter „Töne“ in den Einstellungen, Standard an.
+- Auswahl „Töne“ in den Einstellungen: Weich, Glas, Holz, Aus; Standard Glas.
 
 ### 14.4 Kurznachrichten · klein
 

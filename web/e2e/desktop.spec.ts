@@ -383,6 +383,73 @@ test('Desktop: globale Taste sendet nur im Push-to-Talk, Moduswechsel löst', as
   await expect(ptt).not.toHaveClass(/active/);
 });
 
+test('Browser: Taste M schaltet stumm und zurück, nicht beim Tippen', async ({ browser }) => {
+  const page = await (await newContext(browser)).newPage();
+  await page.goto('/' + roomHash('mtaste'));
+  await join(page, 'Anna');
+  await page.click('#mode-ptt');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('m');
+  await expect(page.locator('#mode-muted')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('m');
+  await expect(page.locator('#mode-ptt')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#call-settings');
+  await expect(page.locator('#mute-info')).toHaveText('Taste M, solange plaudr im Vordergrund ist.');
+  await expect(page.locator('#mute-desktop')).toBeHidden();
+  await page.locator('#settings-name').fill('Anna m');
+  await page.click('#settings-back');
+  await expect(page.locator('#mode-ptt')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Desktop: globale Stummtaste aufnehmen, nicht die PTT-Taste, schaltet im Gespräch um', async ({ browser }) => {
+  const page = await (await newContext(browser)).newPage();
+  await page.addInitScript(fakeTauri);
+  await page.addInitScript(() => localStorage.setItem('plaudr.desktop', JSON.stringify({ pttShortcut: 'Alt+Space' })));
+  await page.goto('/' + roomHash('stummtaste'));
+  await join(page, 'Anna');
+  await page.click('#call-settings');
+  await expect(page.locator('#mute-desktop')).toBeVisible();
+  await expect(page.locator('#mute-info')).toBeVisible();
+  await expect(page.locator('#mute-key')).toHaveText('keine Taste');
+
+  // Die PTT-Taste wird nicht doppelt belegt.
+  await page.click('#mute-record');
+  await page.keyboard.press('Alt+Space');
+  await expect(page.locator('#mute-key-error')).toHaveText('Diese Taste ist schon für Push-to-Talk belegt.');
+  expect(await page.evaluate(() => window.fakeShortcut!.registered)).toEqual(['Alt+Space']);
+
+  await page.click('#mute-record');
+  await page.keyboard.press('Alt+KeyM');
+  await expect(page.locator('#mute-key')).toHaveText('Alt+M');
+  await expect(page.locator('#mute-key-error')).toBeHidden();
+  expect(await page.evaluate(() => window.fakeShortcut!.registered)).toEqual(['Alt+Space', 'Alt+KeyM']);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('plaudr.desktop')!))).toMatchObject({ pttShortcut: 'Alt+Space', muteShortcut: 'Alt+KeyM' });
+
+  // Umgekehrt nimmt PTT die Stummtaste nicht.
+  await page.click('#ptt-record');
+  await page.keyboard.press('Alt+KeyM');
+  await expect(page.locator('#ptt-key-error')).toHaveText('Diese Taste ist schon für Stumm belegt.');
+  await expect(page.locator('#ptt-key')).toHaveText('Alt+Leertaste');
+  await page.click('#settings-back');
+
+  // Umschalten: Automatisch → Stumm → Automatisch; Loslassen zählt nicht.
+  const fire = (s: 'Pressed' | 'Released') => page.evaluate((st) => window.fakeShortcut!.fire('Alt+KeyM', st), s);
+  await expect(page.locator('#mode-vad')).toHaveAttribute('aria-pressed', 'true');
+  await fire('Pressed');
+  await fire('Released');
+  await expect(page.locator('#mode-muted')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => window.fakeApp!.menu())).toContain('Stummschaltung aufheben');
+  await fire('Pressed');
+  await expect(page.locator('#mode-vad')).toHaveAttribute('aria-pressed', 'true');
+
+  // Tray und Taste teilen sich den Modus davor.
+  await page.click('#mode-ptt');
+  await page.evaluate(() => window.fakeApp!.click('Stumm schalten'));
+  await expect(page.locator('#mode-muted')).toHaveAttribute('aria-pressed', 'true');
+  await fire('Pressed');
+  await expect(page.locator('#mode-ptt')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('Desktop ohne Taste: Hinweis bleibt bei der Leertaste', async ({ browser }) => {
   const page = await (await newContext(browser)).newPage();
   await page.addInitScript(fakeTauri);

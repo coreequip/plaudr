@@ -1,10 +1,12 @@
-import type { Platform, PttShortcut } from './platform';
-import { isValidAccelerator, shortcutLabel, type GlobalPtt } from './shortcut';
+import type { Platform, Shortcut } from './platform';
+import { isValidAccelerator, shortcutLabel } from './shortcut';
 
 /** Einstellungen, die es nur im Desktop-Client gibt. */
 export interface DesktopPrefs {
   /** Globale Push-to-Talk-Taste im Tauri-Format; ohne Vorgabe (Spec §7). */
   pttShortcut: string | null;
+  /** Globale Taste zum Umschalten von Stumm; ohne Vorgabe. */
+  muteShortcut: string | null;
   /** Der einmalige Hinweis „plaudr läuft im Tray weiter.“ wurde gezeigt. */
   trayNoticeShown: boolean;
 }
@@ -15,14 +17,15 @@ export function loadDesktopPrefs(storage?: Storage): DesktopPrefs {
   try {
     const raw: unknown = JSON.parse((storage ?? localStorage).getItem(KEY) ?? '{}');
     const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-    const s = o.pttShortcut;
+    const key = (s: unknown) => (typeof s === 'string' && isValidAccelerator(s) ? s : null);
     return {
-      pttShortcut: typeof s === 'string' && isValidAccelerator(s) ? s : null,
+      pttShortcut: key(o.pttShortcut),
+      muteShortcut: key(o.muteShortcut),
       trayNoticeShown: o.trayNoticeShown === true,
     };
   } catch {
     // Kaputt oder nicht lesbar: keine Taste, Hinweis noch nicht gezeigt.
-    return { pttShortcut: null, trayNoticeShown: false };
+    return { pttShortcut: null, muteShortcut: null, trayNoticeShown: false };
   }
 }
 
@@ -30,6 +33,7 @@ export function loadDesktopPrefs(storage?: Storage): DesktopPrefs {
 export function saveDesktopPrefs(p: Partial<DesktopPrefs>, storage?: Storage): void {
   const next = { ...loadDesktopPrefs(storage), ...p };
   if (next.pttShortcut && !isValidAccelerator(next.pttShortcut)) next.pttShortcut = null;
+  if (next.muteShortcut && !isValidAccelerator(next.muteShortcut)) next.muteShortcut = null;
   try {
     (storage ?? localStorage).setItem(KEY, JSON.stringify(next));
   } catch {
@@ -37,16 +41,23 @@ export function saveDesktopPrefs(p: Partial<DesktopPrefs>, storage?: Storage): v
   }
 }
 
+/** Was createShortcut von GlobalPtt oder GlobalToggle braucht. */
+interface KeySlot {
+  readonly current: string | null;
+  set(accel: string | null): Promise<{ ok: boolean }>;
+}
+
 /**
- * Verbindet die gespeicherte Taste mit GlobalPtt: belegt sie beim Start und speichert nur, was sich belegen ließ.
- * Ist eine Taste vergeben, bleibt die gespeicherte erhalten (registered() sagt, ob sie wirkt).
+ * Verbindet die gespeicherte Taste (field) mit GlobalPtt oder GlobalToggle: belegt sie beim Start und speichert nur,
+ * was sich belegen ließ. Ist eine Taste vergeben, bleibt die gespeicherte erhalten (registered() sagt, ob sie wirkt).
  */
-export function createPttShortcut(
-  ptt: GlobalPtt,
+export function createShortcut(
+  ptt: KeySlot,
   os: Platform['os'],
+  field: 'pttShortcut' | 'muteShortcut',
   storage?: Storage,
-): PttShortcut {
-  let wanted = loadDesktopPrefs(storage).pttShortcut;
+): Shortcut {
+  let wanted = loadDesktopPrefs(storage)[field];
   const listeners: (() => void)[] = [];
   const changed = () => {
     for (const l of listeners) l();
@@ -68,7 +79,7 @@ export function createPttShortcut(
       const r = await ptt.set(accel);
       if (r.ok) {
         wanted = accel;
-        saveDesktopPrefs({ pttShortcut: accel }, storage);
+        saveDesktopPrefs({ [field]: accel }, storage);
       }
       changed();
       return r;

@@ -4,7 +4,7 @@ import { ROOMWS_CHANNEL, ROOMWS_URL, TURN_URL } from './config';
 import { fetchIceServers } from './ice-servers';
 import { openCapture, type Capture } from './audio/pipeline';
 import type { CaptureActivity } from './audio/messages';
-import { loadAudioSettings, saveAudioSettings, type AudioSettings } from './audio/settings';
+import { loadAudioSettings, saveAudioSettings, toggleMuted, type AudioSettings, type VoiceMode } from './audio/settings';
 import { Mesh, type PeerView } from './mesh/mesh';
 import { loadOrCreateIdentity, type Identity } from './crypto/identity';
 import { idbIdentityStore } from './crypto/identity-store';
@@ -67,12 +67,13 @@ let callAudio: {
 } | null = null;
 
 // Plattform (Browser oder Desktop). Die Aktionen greifen auf das laufende Gespräch zu, sobald es eines gibt.
-let callActions: Pick<AppActions, 'setMode' | 'setPressed'> | null = null;
+let callActions: Pick<AppActions, 'setMode' | 'setPressed' | 'toggleMute'> | null = null;
 /** Bleibt nach dem Verlassen gesetzt: Ein zweiter Aufruf (etwa Beenden gleich nach „Raum verlassen“) wartet auf dasselbe Verlassen. */
 let callLeave: (() => Promise<void>) | null = null;
 const appActions: AppActions = {
   setMode: (m) => callActions?.setMode(m),
   setPressed: (b) => callActions?.setPressed(b),
+  toggleMute: () => callActions?.toggleMute(),
   leave: async () => void (await callLeave?.()),
 };
 const platformReady: Promise<Platform> = loadPlatform(appActions);
@@ -228,6 +229,8 @@ async function join(secret: string): Promise<void> {
   $('leave').onclick = $('back').onclick = () => location.assign(location.pathname);
 
   let settings = loadAudioSettings();
+  /** Modus vor dem Stummschalten, für Stummtaste und Tray. */
+  let lastVoice: VoiceMode = settings.mode === 'muted' ? 'vad' : settings.mode;
   let peerCount = 0;
   let sending = false;
   const title = () => {
@@ -271,6 +274,7 @@ async function join(secret: string): Promise<void> {
   const syncMuted = () => mesh.setMuted(!capture || settings.mode === 'muted');
   const setSettings = async (p: Partial<AudioSettings>) => {
     settings = { ...settings, ...p };
+    if (settings.mode !== 'muted') lastVoice = settings.mode;
     saveAudioSettings(settings);
     if (p.mode !== undefined) syncMuted();
     await capture?.update(p);
@@ -312,10 +316,15 @@ async function join(secret: string): Promise<void> {
   callPeers = () => mesh.peers();
   mesh.start();
 
-  const controls = initControls({ capture, settings: () => settings, setSettings, globalKey: () => activeShortcutLabel(platform) });
+  // Ohne Mikrofon gibt es nichts stummzuschalten.
+  const toggleMute = () => {
+    if (capture) void setSettings({ mode: toggleMuted(settings.mode, lastVoice).mode }).then(controls.render);
+  };
+  const controls = initControls({ capture, settings: () => settings, setSettings, globalKey: () => activeShortcutLabel(platform), toggleMute });
   const actions = (callActions = {
     setMode: (m) => void setSettings({ mode: m }).then(controls.render),
     setPressed: controls.setPressed,
+    toggleMute,
   });
   // Die globale Taste wird beim Start der App erst nach und nach belegt: Hinweis am PTT-Knopf nachziehen.
   void platformReady.then((p) =>
@@ -432,6 +441,7 @@ function boot(): void {
     peers: () => callPeers(),
     inCall: () => inCall,
     pttShortcut: () => platform?.pttShortcut ?? null,
+    muteShortcut: () => platform?.muteShortcut ?? null,
     autostart: () => platform?.autostart ?? null,
     back: () => {
       closeSettings();

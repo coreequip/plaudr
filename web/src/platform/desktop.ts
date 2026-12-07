@@ -13,12 +13,11 @@ import macIdlePng from '../../../desktop/src-tauri/icons/tray-mac@2x.png?inline'
 import macSendingPng from '../../../desktop/src-tauri/icons/tray-mac-sending@2x.png?inline';
 import winIdlePng from '../../../desktop/src-tauri/icons/tray-win.png?inline';
 import winSendingPng from '../../../desktop/src-tauri/icons/tray-win-sending.png?inline';
-import type { SpeakMode } from '../audio/gate';
 import { secretFromHash } from '../room/link';
 import { secretFromDeepLink } from './deep-link';
-import { createPttShortcut, loadDesktopPrefs, saveDesktopPrefs } from './desktop-prefs';
+import { createShortcut, loadDesktopPrefs, saveDesktopPrefs } from './desktop-prefs';
 import { activeShortcutLabel, detectOs, type AppActions, type AppState, type Autostart, type Platform } from './platform';
-import { GlobalPtt, type ShortcutApi } from './shortcut';
+import { GlobalPtt, GlobalToggle, type ShortcutApi } from './shortcut';
 import { trayModel, type TrayItemId, type TrayModel } from './tray-model';
 import { startUpdater, UPDATE_BUTTON, UPDATE_FAILED, updateText } from './updater';
 import { webPlatform } from './web';
@@ -73,7 +72,9 @@ export function desktopPlatform(actions: AppActions): Platform {
   const os = detectOs();
   let state: AppState | null = null;
   const ptt = new GlobalPtt(shortcutApi, (b) => actions.setPressed(b), () => !!state?.inCall && state.mode === 'ptt');
-  const pttShortcut = createPttShortcut(ptt, os);
+  const pttShortcut = createShortcut(ptt, os, 'pttShortcut');
+  const mute = new GlobalToggle(shortcutApi, () => actions.toggleMute(), () => !!state?.inCall && state.hasMic);
+  const muteShortcut = createShortcut(mute, os, 'muteShortcut');
   const win = getCurrentWindow();
   const hide = () => void win.hide().catch((err) => console.warn('[plaudr] Fenster verstecken fehlgeschlagen', err));
 
@@ -146,10 +147,7 @@ export function desktopPlatform(actions: AppActions): Platform {
   void listen(QUIT_EVENT, () => void quit()).catch((err) => console.warn('[plaudr] Beenden-Ereignis nicht verfügbar', err));
 
   const tray = createTray(os, () => activeShortcutLabel({ pttShortcut }), {
-    mute: () => {
-      const s = state ?? OUT_OF_CALL;
-      actions.setMode(s.mode === 'muted' ? tray.lastVoice() : 'muted');
-    },
+    mute: () => actions.toggleMute(),
     auto: () => actions.setMode((state ?? OUT_OF_CALL).mode === 'vad' ? 'ptt' : 'vad'),
     show: showWindow,
     leave: () => void leaveRoom(),
@@ -278,6 +276,7 @@ export function desktopPlatform(actions: AppActions): Platform {
     kind: 'desktop',
     os,
     pttShortcut,
+    muteShortcut,
     autostart,
     linkReady,
     async saveText(fileName, text) {
@@ -323,7 +322,6 @@ function createTray(
   on: Record<TrayItemId, () => void>,
 ) {
   let state: AppState = OUT_OF_CALL;
-  let lastVoice: Exclude<SpeakMode, 'muted'> = 'ptt';
   let ui: TrayUi | null = null;
   let shown: TrayModel | null = null;
   let busy = false;
@@ -441,11 +439,8 @@ function createTray(
   return {
     update(s: AppState) {
       state = s;
-      if (s.mode !== 'muted') lastVoice = s.mode;
       void sync();
     },
     refresh: () => void sync(),
-    /** Modus vor dem Stummschalten, für „Stummschaltung aufheben“. */
-    lastVoice: () => lastVoice,
   };
 }

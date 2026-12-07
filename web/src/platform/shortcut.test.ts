@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { acceleratorFrom, GlobalPtt, isValidAccelerator, recordKey, shortcutLabel, type ShortcutApi } from './shortcut';
+import { acceleratorFrom, GlobalPtt, GlobalToggle, isValidAccelerator, recordKey, shortcutLabel, type ShortcutApi } from './shortcut';
 
 const taste = (code: string, key: string, mods: Partial<Record<'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey', boolean>> = {}) => ({
   code,
@@ -205,5 +205,41 @@ describe('GlobalPtt', () => {
     expect(t.ptt.current).toBeNull();
     t.fire('Alt+Space', 'Pressed');
     expect(t.calls).toEqual([true, false]);
+  });
+});
+
+describe('GlobalToggle', () => {
+  function toggle(opts: { belegt?: string[]; active?: () => boolean } = {}) {
+    const f = fakeApi(opts.belegt);
+    let presses = 0;
+    const key = new GlobalToggle(f.api, () => presses++, opts.active ?? (() => true));
+    return { ...f, key, presses: () => presses };
+  }
+  test('jedes Pressed löst einmal aus, Released nie', async () => {
+    const t = toggle();
+    expect(await t.key.set('Alt+KeyM')).toEqual({ ok: true });
+    t.fire('Alt+KeyM', 'Pressed');
+    t.fire('Alt+KeyM', 'Released');
+    t.fire('Alt+KeyM', 'Pressed');
+    expect(t.presses()).toBe(2);
+  });
+  test('außerhalb eines Gesprächs wirkungslos', async () => {
+    let active = false;
+    const t = toggle({ active: () => active });
+    await t.key.set('Alt+KeyM');
+    t.fire('Alt+KeyM', 'Pressed');
+    active = true;
+    t.fire('Alt+KeyM', 'Pressed');
+    expect(t.presses()).toBe(1);
+  });
+  test('vergebene Taste: ok false, alte bleibt; späte Ereignisse der alten zählen nach dem Wechsel nicht', async () => {
+    const t = toggle({ belegt: ['F13'] });
+    await t.key.set('Alt+KeyM');
+    expect(await t.key.set('F13')).toEqual({ ok: false });
+    expect(t.key.current).toBe('Alt+KeyM');
+    await t.key.set('F14');
+    t.fire('Alt+KeyM', 'Pressed');
+    expect(t.presses()).toBe(0);
+    expect([...t.registered.keys()]).toEqual(['F14']);
   });
 });

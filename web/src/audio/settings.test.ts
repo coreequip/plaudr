@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { DEFAULT_AUDIO, loadAudioSettings, saveAudioSettings } from './settings';
+import { describe, expect, test } from 'vitest';
+import { DEFAULT_AUDIO, loadAudioSettings, saveAudioSettings, toggleMuted } from './settings';
 
 function memoryStorage(init: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(init));
@@ -68,5 +68,13 @@ test('gesperrtes localStorage: Standardwerte, kein Wurf', () => {
   ohneLesbaresLocalStorage(() => {
     expect(loadAudioSettings()).toEqual(DEFAULT_AUDIO);
     expect(() => saveAudioSettings(DEFAULT_AUDIO)).not.toThrow();
+  });
+});
+
+describe('toggleMuted', () => {
+  test('Stumm an merkt den Modus davor, Stumm aus kehrt dorthin zurück', () => {
+    expect(toggleMuted('ptt', 'vad')).toEqual({ mode: 'muted', lastVoice: 'ptt' });
+    expect(toggleMuted('vad', 'ptt')).toEqual({ mode: 'muted', lastVoice: 'vad' });
+    expect(toggleMuted('muted', 'ptt')).toEqual({ mode: 'ptt', lastVoice: 'ptt' });
   });
 });

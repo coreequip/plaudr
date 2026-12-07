@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { activeShortcutLabel, detectOs, isDesktop, loadPlatform, type AppActions, type PttShortcut } from './platform';
+import { activeShortcutLabel, detectOs, isDesktop, loadPlatform, type AppActions, type Shortcut } from './platform';
 
-const actions: AppActions = { setMode: () => {}, setPressed: () => {}, leave: async () => {} };
+const actions: AppActions = { setMode: () => {}, setPressed: () => {}, toggleMute: () => {}, leave: async () => {} };
 
 describe('Plattform', () => {
   test('isDesktop erkennt __TAURI_INTERNALS__', () => {
@@ -21,7 +21,7 @@ describe('Plattform', () => {
     expect(() => p.update({ inCall: false, roomTitle: null, peerCount: 0, mode: 'vad', sending: false, hasMic: false })).not.toThrow();
   });
   test('activeShortcutLabel: nur eine wirksame Taste wird genannt', () => {
-    const k = (current: string | null, registered: boolean): PttShortcut => ({
+    const k = (current: string | null, registered: boolean): Shortcut => ({
       current: () => current,
       registered: () => registered,
       label: (a) => `<${a}>`,

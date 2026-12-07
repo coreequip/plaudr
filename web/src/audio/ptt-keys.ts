@@ -42,3 +42,21 @@ export function bindPttKeys(
     for (const [t, l] of listeners) target.removeEventListener(t, l as EventListener);
   };
 }
+
+const MUTE_CODE = 'KeyM';
+
+type ModKeyLike = KeyLike & { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean };
+
+/**
+ * Taste M schaltet Stumm um (Spec §14.1), nur solange der Tab den Fokus hat. Nur ohne Modifikatoren, damit
+ * Tastenkürzel des Browsers frei bleiben; Auto-Repeat und Tippen in Eingabefeldern zählen nicht.
+ */
+export function bindMuteKey(target: EventTarget, onPress: () => void, isTyping: (e: Event) => boolean): () => void {
+  const down = (e: ModKeyLike) => {
+    if (e.code !== MUTE_CODE || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isTyping(e)) return;
+    e.preventDefault();
+    onPress();
+  };
+  target.addEventListener('keydown', down as EventListener);
+  return () => target.removeEventListener('keydown', down as EventListener);
+}

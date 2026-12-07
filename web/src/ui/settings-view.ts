@@ -3,7 +3,7 @@ import { listMics, micChoices } from '../audio/devices';
 import type { AudioSettings } from '../audio/settings';
 import type { Identity } from '../crypto/identity';
 import type { PeerView } from '../mesh/mesh';
-import { detectOs, type Autostart, type Platform, type PttShortcut } from '../platform/platform';
+import { detectOs, type Autostart, type Platform, type Shortcut } from '../platform/platform';
 import { recordKey } from '../platform/shortcut';
 import { fingerprintWords } from '../crypto/words';
 import { mountBackupPanel, showBackupState } from './backup-panel';
@@ -31,7 +31,9 @@ export interface SettingsOptions {
   /** Im Gespräch gilt ein neuer Name erst beim nächsten Beitritt. */
   inCall(): boolean;
   /** Globale Push-to-Talk-Taste; null im Browser. */
-  pttShortcut(): PttShortcut | null;
+  pttShortcut(): Shortcut | null;
+  /** Globale Stummtaste; null im Browser. */
+  muteShortcut(): Shortcut | null;
   /** Beim Anmelden starten; null im Browser. */
   autostart(): Autostart | null;
   back(): void;
@@ -80,6 +82,8 @@ export const pttInvalid = (os: Platform['os']): string =>
     ? 'Nimm eine Taste mit ⌥, ⌘, Strg oder Umschalt, oder F13 bis F24.'
     : 'Nimm eine Taste mit Strg, Alt, Umschalt oder Win, oder F13 bis F24.';
 export const PTT_TAKEN = 'Diese Taste ist schon vergeben. Nimm eine andere.';
+export const PTT_TAKEN_BY_OTHER = 'Diese Taste ist schon für Push-to-Talk belegt.';
+export const MUTE_TAKEN_BY_OTHER = 'Diese Taste ist schon für Stumm belegt.';
 export const AUTOSTART_READ_FAILED = 'Ob plaudr beim Anmelden startet, ließ sich nicht abfragen.';
 export const AUTOSTART_SET_FAILED = 'Das System hat den Start beim Anmelden nicht übernommen.';
 
@@ -242,92 +246,16 @@ export function initSettings(o: SettingsOptions): SettingsView {
   $('settings-backup').onclick = () => openPanel('backup');
   $('settings-restore').onclick = () => openPanel('restore');
 
-  // Push-to-Talk: im Browser nur der Hinweis auf die Leertaste, im Desktop-Client die globale Taste.
-  const keyEl = $('ptt-key');
-  const record = $<HTMLButtonElement>('ptt-record');
-  const remove = $<HTMLButtonElement>('ptt-remove');
-  const keyError = $('ptt-key-error');
-  let stopRecording: (() => void) | null = null;
-  const showKeyError = (text: string | null) => {
-    keyError.textContent = text ?? '';
-    keyError.hidden = !text;
-  };
-  const renderPtt = () => {
-    const k = o.pttShortcut();
-    $('ptt-info').hidden = !!k;
-    $('ptt-desktop').hidden = !k;
-    if (!k || stopRecording) return;
-    const a = k.current();
-    keyEl.textContent = a ? k.label(a) : 'keine Taste';
-    keyEl.classList.remove('recording');
-    record.textContent = 'Neue Taste aufnehmen';
-    record.setAttribute('aria-pressed', 'false');
-    remove.disabled = !a;
-  };
-  const choose = async (k: PttShortcut, accel: string | null) => {
-    record.disabled = remove.disabled = true;
-    try {
-      const r = await k.set(accel);
-      showKeyError(r.ok ? null : PTT_TAKEN);
-    } finally {
-      record.disabled = false;
-      renderPtt();
-    }
-  };
-  // Aufnahme: das nächste gültige keydown im Fenster. Abgefangen in der Capture-Phase, damit die Leertaste
-  // dabei weder sendet noch den Knopf erneut auslöst.
-  const startRecording = (k: PttShortcut) => {
-    if (stopRecording) return;
-    showKeyError(null);
-    keyEl.textContent = '…';
-    keyEl.classList.add('recording');
-    record.textContent = 'Drück die neue Taste';
-    record.setAttribute('aria-pressed', 'true');
-    let lastCode = '';
-    const onKeyDown = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-      const step = recordKey(e);
-      if (step.kind === 'wait') return;
-      if (step.kind === 'invalid') return showKeyError(pttInvalid(detectOs()));
-      lastCode = e.code;
-      stop();
-      addEventListener('keyup', onKeyUp, true);
-      if (step.kind === 'key') void choose(k, step.accel);
-      else showKeyError(null);
-    };
-    // Das Loslassen der aufgenommenen Taste soll den fokussierten Knopf nicht wieder auslösen. Danach weg damit,
-    // spätestens wenn keine Modifikatortaste mehr gehalten wird: Mit ⌘ gedrückt liefert macOS kein keyup der
-    // Haupttaste, und ein hängender Zuhörer würde sonst ein späteres Loslassen der Leertaste verschlucken.
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === lastCode) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      if (e.code === lastCode || !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)) removeEventListener('keyup', onKeyUp, true);
-    };
-    const stop = () => {
-      removeEventListener('keydown', onKeyDown, true);
-      stopRecording = null;
-      renderPtt();
-    };
-    addEventListener('keydown', onKeyDown, true);
-    stopRecording = () => {
-      stop();
-      removeEventListener('keyup', onKeyUp, true);
-    };
-  };
-  record.onclick = () => {
-    const k = o.pttShortcut();
-    if (k) startRecording(k);
-  };
-  remove.onclick = () => {
-    const k = o.pttShortcut();
-    stopRecording?.();
-    showKeyError(null);
-    if (k) void choose(k, null);
-  };
+  // Globale Tasten: im Browser nur der Hinweis (Leertaste, M), im Desktop-Client aufnehmbar. Es läuft höchstens
+  // eine Aufnahme; eine Taste, die die andere schon hat, wird nicht genommen.
+  const pickers: KeyPicker[] = [];
+  const ptt: KeyPicker = keyPicker('ptt', () => o.pttShortcut(), true, () => pickers);
+  const muteKey: KeyPicker = keyPicker('mute', () => o.muteShortcut(), false, () => pickers);
+  pickers.push(ptt, muteKey);
+  ptt.otherTaken = () => muteKey.current();
+  ptt.takenText = MUTE_TAKEN_BY_OTHER;
+  muteKey.otherTaken = () => ptt.current();
+  muteKey.takenText = PTT_TAKEN_BY_OTHER;
 
   // Start: auf dem Desktop zusätzlich „Beim Anmelden starten (im Tray)“, Zustand vom System.
   const autoBox = $<HTMLInputElement>('autostart');
@@ -383,14 +311,8 @@ export function initSettings(o: SettingsOptions): SettingsView {
       renderPrefs();
       renderIdentity();
       renderPeerWords();
-      showKeyError(null);
-      renderPtt();
+      for (const p of pickers) p.show();
       renderAutostart();
-      // Beim Start von einem anderen Programm belegt: Die Taste bleibt gespeichert, wirkt aber nicht.
-      const k = o.pttShortcut();
-      void k?.ready.then(() => {
-        if (!$('settings').hidden && !stopRecording && k.current() && !k.registered()) showKeyError(PTT_TAKEN);
-      });
       nameInput.value = o.name();
       $('settings-name-hint').hidden = !o.inCall();
       done.hidden = true;
@@ -406,7 +328,7 @@ export function initSettings(o: SettingsOptions): SettingsView {
       if (timer) clearInterval(timer);
       timer = null;
       pending = null;
-      stopRecording?.();
+      for (const p of pickers) p.stop();
       // Zurück in die Lobby, mit dem Zustand, den sie dort braucht (Pflicht oder Angebot).
       $('lobby-notice').after(backup);
       restore.open = false;
@@ -430,4 +352,124 @@ export function initSettings(o: SettingsOptions): SettingsView {
       });
     },
   };
+}
+
+interface KeyPicker {
+  show(): void;
+  stop(): void;
+  /** Die gespeicherte Taste; null ohne oder im Browser. */
+  current(): string | null;
+  /** Taste der jeweils anderen Belegung; die nimmt diese nicht. */
+  otherTaken: () => string | null;
+  takenText: string;
+}
+
+/**
+ * Aufnahme einer globalen Taste mit den Elementen `${id}-key`, `-record`, `-remove`, `-key-error`, `-desktop` und
+ * `-info`. hideInfo: Im Desktop-Client ersetzt die globale Taste den Hinweis für den Browser.
+ */
+function keyPicker(id: string, shortcut: () => Shortcut | null, hideInfo: boolean, all: () => KeyPicker[]): KeyPicker {
+  const keyEl = $(`${id}-key`);
+  const record = $<HTMLButtonElement>(`${id}-record`);
+  const remove = $<HTMLButtonElement>(`${id}-remove`);
+  const keyError = $(`${id}-key-error`);
+  let stopRecording: (() => void) | null = null;
+  const showKeyError = (text: string | null) => {
+    keyError.textContent = text ?? '';
+    keyError.hidden = !text;
+  };
+  const render = () => {
+    const k = shortcut();
+    if (hideInfo) $(`${id}-info`).hidden = !!k;
+    $(`${id}-desktop`).hidden = !k;
+    if (!k || stopRecording) return;
+    const a = k.current();
+    keyEl.textContent = a ? k.label(a) : 'keine Taste';
+    keyEl.classList.remove('recording');
+    record.textContent = 'Neue Taste aufnehmen';
+    record.setAttribute('aria-pressed', 'false');
+    remove.disabled = !a;
+  };
+  const choose = async (k: Shortcut, accel: string | null) => {
+    if (accel !== null && accel === self.otherTaken()) return showKeyError(self.takenText);
+    record.disabled = remove.disabled = true;
+    try {
+      const r = await k.set(accel);
+      showKeyError(r.ok ? null : PTT_TAKEN);
+    } finally {
+      record.disabled = false;
+      render();
+    }
+  };
+  // Aufnahme: das nächste gültige keydown im Fenster. Abgefangen in der Capture-Phase, damit die Leertaste
+  // dabei weder sendet noch den Knopf erneut auslöst.
+  const startRecording = (k: Shortcut) => {
+    if (stopRecording) return;
+    for (const p of all()) if (p !== self) p.stop();
+    showKeyError(null);
+    keyEl.textContent = '…';
+    keyEl.classList.add('recording');
+    record.textContent = 'Drück die neue Taste';
+    record.setAttribute('aria-pressed', 'true');
+    let lastCode = '';
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const step = recordKey(e);
+      if (step.kind === 'wait') return;
+      if (step.kind === 'invalid') return showKeyError(pttInvalid(detectOs()));
+      lastCode = e.code;
+      stop();
+      addEventListener('keyup', onKeyUp, true);
+      if (step.kind === 'key') void choose(k, step.accel);
+      else showKeyError(null);
+    };
+    // Das Loslassen der aufgenommenen Taste soll den fokussierten Knopf nicht wieder auslösen. Danach weg damit,
+    // spätestens wenn keine Modifikatortaste mehr gehalten wird: Mit ⌘ gedrückt liefert macOS kein keyup der
+    // Haupttaste, und ein hängender Zuhörer würde sonst ein späteres Loslassen der Leertaste verschlucken.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === lastCode) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (e.code === lastCode || !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)) removeEventListener('keyup', onKeyUp, true);
+    };
+    const stop = () => {
+      removeEventListener('keydown', onKeyDown, true);
+      stopRecording = null;
+      render();
+    };
+    addEventListener('keydown', onKeyDown, true);
+    stopRecording = () => {
+      stop();
+      removeEventListener('keyup', onKeyUp, true);
+    };
+  };
+  record.onclick = () => {
+    const k = shortcut();
+    if (k) startRecording(k);
+  };
+  remove.onclick = () => {
+    const k = shortcut();
+    stopRecording?.();
+    showKeyError(null);
+    if (k) void choose(k, null);
+  };
+  const self: KeyPicker = {
+    show() {
+      showKeyError(null);
+      render();
+      // Beim Start von einem anderen Programm belegt: Die Taste bleibt gespeichert, wirkt aber nicht.
+      const k = shortcut();
+      void k?.ready.then(() => {
+        if (!$('settings').hidden && !stopRecording && k.current() && !k.registered()) showKeyError(PTT_TAKEN);
+      });
+    },
+    stop: () => stopRecording?.(),
+    current: () => shortcut()?.current() ?? null,
+    otherTaken: () => null,
+    takenText: PTT_TAKEN,
+  };
+  return self;
 }
