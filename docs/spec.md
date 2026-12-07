@@ -1,6 +1,6 @@
 # plaudr: Spezifikation
 
-Stand: 2026-11-22
+Stand: 2026-12-07
 
 ## 1. Ziel
 
@@ -9,8 +9,9 @@ Erreichbar im Browser unter `https://plaudr.room.ws` und als schlanker Desktop-C
 für Windows und macOS. Signaling über den bestehenden Pub/Sub-Server room_ws
 (`wss://live.room.ws`), TURN über das vorhandene coturn (`/turn`-Endpoint).
 
-**Nicht-Ziele:** Gruppen über 6 Personen, Video, Bildschirmfreigabe, dauerhafter Textchat,
-Aufzeichnung, serverseitige Nutzerverwaltung.
+**Nicht-Ziele:** Gruppen über 6 Personen, Kamera-Video, dauerhafter Textchat (mit Verlauf),
+Aufzeichnung, serverseitige Nutzerverwaltung. Bildschirmfreigabe ist seit dem Praxistest
+vom 2026-12-06 als späterer Meilenstein vorgesehen (Abschnitt 14).
 
 ## 2. Architektur
 
@@ -348,7 +349,9 @@ Direkt nach dem MVP. Nur zwischen gerade verbundenen Teilnehmern, über WebRTC.
 | M3b | Bedienung nach Mock (Abschnitt 7) | alle Bildschirme im Browser bedienbar, E2E grün |
 | M4 | Tauri Windows + macOS, globale PTT-Taste, Tray | Installer für beide Plattformen (CI baut beide; Handproben offen) |
 | M5 | GitHub Pages, CSP, PWA | `plaudr.room.ws` live |
+| M6 | Kleine Punkte aus dem Praxistest (Abschnitt 14.1 bis 14.4) | globale Stummtaste, AFK, Töne und Kurznachrichten in Browser und App |
 | P2 | Dateitransfer | Datei > 1 GB zwischen Browser und Desktop übertragen |
+| P3 | Bildschirmfreigabe aus roomshare (Abschnitt 14.5) | Bildschirm von Browser und App im laufenden Gespräch geteilt |
 
 ## 12. Tests
 
@@ -362,3 +365,65 @@ Direkt nach dem MVP. Nur zwischen gerade verbundenen Teilnehmern, über WebRTC.
 
 - **Windows-Code-Signing:** ohne Zertifikat SmartScreen-Warnung; für den kleinen Kreis
   vorerst hingenommen.
+
+## 14. Backlog aus dem Praxistest (2026-12-06)
+
+Mehrstündiges Gespräch (Firefox unter Windows und die Windows-App) lief gut. Daraus diese Punkte,
+die kleinen zuerst (M6), die großen als eigene Meilensteine (P2, P3).
+
+### 14.1 Globale Stummtaste (Desktop) · klein
+
+- Zweite globale Taste neben PTT über `tauri-plugin-global-shortcut`, frei belegbar in den
+  Desktop-Einstellungen, ohne Vorbelegung.
+- Schaltet um: Stumm an, beim nächsten Druck zurück in den Modus davor (Automatisch oder PTT).
+- Im Browser dieselbe Funktion als Taste bei fokussiertem Tab (Vorschlag: `M`, außerhalb von
+  Eingabefeldern).
+
+### 14.2 AFK · klein
+
+- Eigener Zustand „abwesend“: Mikrofon zu (wie Stumm) **und** Wiedergabe still (alle `<audio>`
+  stumm), damit niemand ins Leere redet und man selbst nichts verpasst, ohne es zu merken.
+- Die anderen sehen „abwesend“ statt „stumm geschaltet“: `ctl` bekommt `{"type":"state",
+  "muted":true,"afk":true}`; ältere Gegenstellen ignorieren `afk` und zeigen „stumm geschaltet“.
+- Ein- und Ausschalten über einen Knopf im Gespräch, im Tray und optional per globaler Taste.
+  Zurück kehrt man in den Modus davor.
+
+### 14.3 Akustische Rückmeldung · klein
+
+- Kurze, leise Töne, untereinander unterscheidbar, lokal erzeugt per WebAudio (Oszillator mit
+  Hüllkurve, keine Audiodateien, kein Gewicht im Bündel). Vorschlag:
+  - Stumm an: ein tiefer Blip; Stumm aus: ein höherer Blip
+  - jemand kommt: zwei Töne aufwärts; jemand geht: zwei Töne abwärts
+  - selbst auflegen: drei Töne abwärts
+  - AFK an und aus: wie Stumm, aber gedoppelt
+- Gehen nur lokal raus, nie ins Mikrofon (eigener Ausgang, nicht durch die Aufnahmekette).
+- Schalter „Töne“ in den Einstellungen, Standard an.
+
+### 14.4 Kurznachrichten · klein
+
+Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
+
+- Über den vorhandenen Kontrollkanal `ctl`: `{"type":"msg","id","text","to"?}`. Kein neues
+  Signaling, kein Server, verschlüsselt wie Audio (DTLS, an die Identität gebunden).
+- An den Raum: an alle Peers senden. An eine Person: nur über deren Kanal, `to` markiert es
+  beim Empfänger als privat.
+- Flüchtig: kein Verlauf, nichts gespeichert, weg beim Verlassen. Wer später kommt, sieht
+  frühere Nachrichten nicht (damit kein dauerhafter Textchat, siehe Nicht-Ziele).
+- Oberfläche: aufklappbare Nachrichtenleiste unter den Teilnehmerkarten mit Eingabezeile;
+  Empfänger wählbar (Alle oder eine Person, auch per Klick auf eine Karte). Links anklickbar,
+  „Kopieren“ je Nachricht. Neue Nachricht: Zähler am Knopf und ein eigener kurzer Ton.
+- Länge begrenzt (Vorschlag 2000 Zeichen); längeres geht über Dateitransfer (P2).
+
+### 14.5 Bildschirmfreigabe aus roomshare · groß (P3)
+
+- Vorbild: roomshare (`share.room.ws`), die Schwester-App auf room_ws: Video ohne Ton, jeder
+  kann jederzeit teilen, größter Strom groß, weitere als Vorschaubilder, Vollbild.
+- In plaudr als zusätzliche Videospur auf den bestehenden Verbindungen; neu aushandeln über
+  das vorhandene Perfect Negotiation, Signaling bleibt verschlüsselt wie bisher.
+- Zu klären: `getDisplayMedia` in den WebViews (WebView2 unter Windows, WKWebView unter macOS),
+  Bandbreite im Mesh bei 3 bis 4 Teilnehmern, Übernahme von Code oder nur der Bedienung aus
+  roomshare.
+
+### 14.6 Dateitransfer · groß (P2)
+
+Entwurf steht in Abschnitt 10.
