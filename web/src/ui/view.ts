@@ -61,8 +61,9 @@ export function initial(name: string): string {
  * Zustandszeile einer Karte: Verbindungsprobleme zuerst (sonst sähe ein abgerissener, stummer Peer nur „stumm“),
  * dann stumm geschaltet, dann spricht, sonst verbunden.
  */
-export function peerStateText(s: { state: RTCPeerConnectionState; muted: boolean; speaking: boolean }): string {
+export function peerStateText(s: { state: RTCPeerConnectionState; muted: boolean; speaking: boolean; afk?: boolean }): string {
   if (s.state !== 'connected') return STATE_LABEL[s.state] ?? '';
+  if (s.afk) return 'abwesend';
   if (s.muted) return 'stumm geschaltet';
   if (s.speaking) return 'spricht';
   return STATE_LABEL.connected;
@@ -73,6 +74,7 @@ function stateText(li: HTMLElement): string {
     state: (li.dataset.state as RTCPeerConnectionState) ?? 'new',
     muted: li.classList.contains('muted'),
     speaking: li.classList.contains('speaking'),
+    afk: li.classList.contains('afk'),
   });
 }
 
@@ -121,8 +123,9 @@ function createCard(peerId: string): HTMLLIElement {
 function updateCard(li: HTMLLIElement, p: PeerView): void {
   const label = p.name || 'Unbekannt';
   li.dataset.state = p.state;
-  li.classList.toggle('muted', p.muted);
-  if (p.muted) li.classList.remove('speaking');
+  li.classList.toggle('muted', p.muted || p.afk);
+  li.classList.toggle('afk', p.afk);
+  if (p.muted || p.afk) li.classList.remove('speaking');
   const setText = (sel: string, t: string) => {
     const e = li.querySelector(sel)!;
     if (e.textContent !== t) e.textContent = t;
@@ -176,11 +179,19 @@ export function attachAudio(peerId: string, stream: MediaStream): void {
     $('audio').append(el);
   }
   el.volume = volumeOf(peerId);
+  el.muted = playbackMuted;
   el.srcObject = stream;
   el.play().catch(() => {
     $('unmute-audio').hidden = false;
     playbackBlocked();
   });
+}
+
+let playbackMuted = false;
+/** Abwesend: alle Wiedergaben still, auch die von später Hinzukommenden. */
+export function setPlaybackMuted(m: boolean): void {
+  playbackMuted = m;
+  for (const el of document.querySelectorAll<HTMLAudioElement>('#audio audio')) el.muted = m;
 }
 
 export function detachAudio(peerId: string): void {

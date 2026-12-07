@@ -154,7 +154,7 @@ describe('Kontrollkanal', () => {
     link.setLocalMuted(true);
     expect(pc.channel.sent).toEqual([]);
     open();
-    expect(pc.channel.sent).toEqual(['{"type":"state","muted":true}']);
+    expect(pc.channel.sent).toEqual(['{"type":"state","muted":true,"afk":false}']);
   });
   test('jede Änderung nach open wird gesendet', () => {
     open();
@@ -170,6 +170,16 @@ describe('Kontrollkanal', () => {
     pc.channel.onmessage!({ data: new ArrayBuffer(4) });
     expect(link.remoteMuted).toBe(true);
     expect(remoteStates).toBe(1);
+  });
+  test('abwesend: wird gesendet und empfangen, ein Wechsel nur von afk meldet die Änderung', () => {
+    open();
+    link.setLocalAfk(true);
+    expect(JSON.parse(pc.channel.sent.at(-1)!)).toEqual({ type: 'state', muted: false, afk: true });
+    pc.channel.onmessage!({ data: '{"type":"state","muted":true}' });
+    expect(remoteStates).toBe(1);
+    pc.channel.onmessage!({ data: '{"type":"state","muted":true,"afk":true}' });
+    expect(link.remoteAfk).toBe(true);
+    expect(remoteStates).toBe(2);
   });
   test('wiederholter gleicher state meldet nichts', () => {
     pc.channel.onmessage!({ data: '{"type":"state","muted":false}' });

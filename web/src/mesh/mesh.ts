@@ -15,6 +15,7 @@ export interface PeerView {
   pub: string;
   state: RTCPeerConnectionState;
   muted: boolean;
+  afk: boolean;
 }
 
 export interface MeshOptions {
@@ -43,6 +44,7 @@ export class Mesh {
   private readonly pubs = new Map<string, string>();
   private left = false;
   private muted = false;
+  private afk = false;
   private readonly sid: string;
   private readonly leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly createLink: (o: PeerLinkOptions) => PeerLinkLike;
@@ -67,13 +69,19 @@ export class Mesh {
   }
 
   peers(): PeerView[] {
-    return [...this.links.values()].map((l) => ({ peerId: l.peerId, name: l.name, pub: this.pubs.get(l.peerId) ?? '', state: l.state, muted: l.remoteMuted }));
+    return [...this.links.values()].map((l) => ({ peerId: l.peerId, name: l.name, pub: this.pubs.get(l.peerId) ?? '', state: l.state, muted: l.remoteMuted, afk: l.remoteAfk }));
   }
 
   /** Eigener Stumm-Status; geht an alle Links und an später angelegte. */
   setMuted(m: boolean): void {
     this.muted = m;
     for (const l of this.links.values()) l.setLocalMuted(m);
+  }
+
+  /** Eigene Abwesenheit; geht an alle Links und an später angelegte. */
+  setAfk(a: boolean): void {
+    this.afk = a;
+    for (const l of this.links.values()) l.setLocalAfk(a);
   }
 
   /** Empfangene Audio-Bytes je Peer, für Diagnose und Tests. */
@@ -203,6 +211,7 @@ export class Mesh {
     this.pendingNames.delete(peerId);
     this.links.set(peerId, link);
     link.setLocalMuted(this.muted);
+    link.setLocalAfk(this.afk);
     this.changed();
     return link;
   }

@@ -29,7 +29,9 @@ class FakeLink implements PeerLinkLike {
   handled: Payload[] = [];
   closed = false;
   remoteMuted = false;
+  remoteAfk = false;
   localMuted: boolean[] = [];
+  localAfk: boolean[] = [];
   constructor(readonly opts: PeerLinkOptions) {}
   get peerId() { return this.opts.peerId; }
   async handle(p: Payload) { this.handled.push(p); }
@@ -38,6 +40,7 @@ class FakeLink implements PeerLinkLike {
   senderTrackId() { return null; }
   remoteSdp() { return null; }
   setLocalMuted(m: boolean) { this.localMuted.push(m); }
+  setLocalAfk(a: boolean) { this.localAfk.push(a); }
   close() { this.closed = true; }
 }
 
@@ -98,12 +101,12 @@ describe('hello', () => {
     expect(links).toHaveLength(0);
     expect(sig.sent).toEqual([]);
     sig.emitMsg({ kind: 'offer', from: 'C', body: { sdp: 'x' } });
-    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false }]);
+    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false }]);
   });
   test('ein Peer aus einem offer bekommt seinen Namen aus dem späteren hello', () => {
     sig.emitMsg({ kind: 'offer', from: 'C', body: { sdp: 'x' } });
     hello('C', 'c-C', 'Cem');
-    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false }]);
+    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false }]);
   });
   test('eigene Nachrichten werden ignoriert', () => {
     hello('M');
@@ -266,6 +269,17 @@ describe('Stumm-Status', () => {
     expect(linksFor('B')[0].localMuted.at(-1)).toBe(true);
     hello('C');
     expect(linksFor('C')[0].localMuted).toEqual([true]);
+  });
+  test('setAfk erreicht bestehende und später angelegte Links, remoteAfk erscheint in peers()', () => {
+    hello('B');
+    mesh.setAfk(true);
+    expect(linksFor('B')[0].localAfk.at(-1)).toBe(true);
+    hello('C');
+    expect(linksFor('C')[0].localAfk).toEqual([true]);
+    const l = linksFor('B')[0];
+    l.remoteAfk = true;
+    l.opts.onRemoteState();
+    expect(mesh.peers().find((p) => p.peerId === 'B')!.afk).toBe(true);
   });
   test('remoteMuted erscheint in peers() und löst onChange aus', () => {
     hello('B');

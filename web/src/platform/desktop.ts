@@ -55,7 +55,7 @@ const autostart: Autostart = {
 /** Dateiname am Ende eines Pfads (macOS „/“, Windows „\\“). */
 const baseName = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 
-const OUT_OF_CALL: AppState = { inCall: false, roomTitle: null, peerCount: 0, mode: 'ptt', sending: false, hasMic: false };
+const OUT_OF_CALL: AppState = { inCall: false, roomTitle: null, peerCount: 0, mode: 'ptt', sending: false, hasMic: false, afk: false };
 
 /** PNG aus einer data:-URL als Zahlenliste, wie sie JsImage::Bytes über die IPC erwartet. */
 function pngBytes(dataUrl: string): number[] {
@@ -71,7 +71,7 @@ export function desktopPlatform(actions: AppActions): Platform {
   const web = webPlatform();
   const os = detectOs();
   let state: AppState | null = null;
-  const ptt = new GlobalPtt(shortcutApi, (b) => actions.setPressed(b), () => !!state?.inCall && state.mode === 'ptt');
+  const ptt = new GlobalPtt(shortcutApi, (b) => actions.setPressed(b), () => !!state?.inCall && state.mode === 'ptt' && !state.afk);
   const pttShortcut = createShortcut(ptt, os, 'pttShortcut');
   const mute = new GlobalToggle(shortcutApi, () => actions.toggleMute(), () => !!state?.inCall && state.hasMic);
   const muteShortcut = createShortcut(mute, os, 'muteShortcut');
@@ -148,6 +148,7 @@ export function desktopPlatform(actions: AppActions): Platform {
 
   const tray = createTray(os, () => activeShortcutLabel({ pttShortcut }), {
     mute: () => actions.toggleMute(),
+    afk: () => actions.toggleAfk(),
     auto: () => actions.setMode((state ?? OUT_OF_CALL).mode === 'vad' ? 'ptt' : 'vad'),
     show: showWindow,
     leave: () => void leaveRoom(),
@@ -294,7 +295,7 @@ export function desktopPlatform(actions: AppActions): Platform {
     update(s) {
       state = s;
       // Moduswechsel oder Gespräch verlassen: Die Taste darf nicht „gedrückt“ hängen bleiben.
-      if (!s.inCall || s.mode !== 'ptt') ptt.release();
+      if (!s.inCall || s.mode !== 'ptt' || s.afk) ptt.release();
       tray.update(s);
       updater.refresh();
     },
@@ -349,6 +350,7 @@ function createTray(
         await sep(),
         items.mute,
         items.auto,
+        items.afk,
         items.show,
         await sep(),
         items.leave,

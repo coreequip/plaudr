@@ -24,6 +24,9 @@ export interface ControlsOptions {
   globalKey?: () => string | null;
   /** Taste M: Stumm umschalten. */
   toggleMute?: () => void;
+  /** Abwesend: kein Modus gewählt, Hinweis mit „Wieder da“. */
+  afk?: () => boolean;
+  toggleAfk?: () => void;
 }
 
 /** Hinweis unter dem PTT-Knopf: Leertaste, oder im Desktop-Client die globale Taste. */
@@ -53,11 +56,14 @@ export function initControls(o: ControlsOptions): Controls {
   };
   const render = () => {
     const s = o.settings();
-    for (const m of MODES) $(`mode-${m}`).setAttribute('aria-pressed', String(s.mode === m));
+    const afk = o.afk?.() ?? false;
+    for (const m of MODES) $(`mode-${m}`).setAttribute('aria-pressed', String(!afk && s.mode === m));
+    $('afk-banner').hidden = !afk;
+    $('afk').hidden = afk || !o.toggleAfk;
     // Ohne Mikrofon gibt es weder Pegel noch etwas zum Halten.
-    $('ptt').hidden = !capture || s.mode !== 'ptt';
-    if (s.mode !== 'ptt') cancel();
-    $('vad-meter').hidden = !capture || s.mode !== 'vad';
+    $('ptt').hidden = !capture || afk || s.mode !== 'ptt';
+    if (afk || s.mode !== 'ptt') cancel();
+    $('vad-meter').hidden = !capture || afk || s.mode !== 'vad';
     showThreshold(s.threshold);
     $<HTMLInputElement>('denoise').checked = s.denoise;
     const [before, key, after] = pttHint(o.globalKey?.() ?? null);
@@ -75,6 +81,7 @@ export function initControls(o: ControlsOptions): Controls {
     };
   }
   $<HTMLInputElement>('denoise').disabled = !capture;
+  $('afk').onclick = $('afk-back').onclick = () => o.toggleAfk?.();
   $<HTMLInputElement>('denoise').onchange = (e) => void o.setSettings({ denoise: (e.target as HTMLInputElement).checked });
 
   const isPtt = () => o.settings().mode === 'ptt';

@@ -22,8 +22,12 @@ export interface PeerLinkLike {
   readonly state: RTCPeerConnectionState;
   /** Stumm-Status des Gegenübers laut Kontrollkanal; anfangs false. */
   readonly remoteMuted: boolean;
+  /** Abwesend laut Kontrollkanal; anfangs false. */
+  readonly remoteAfk: boolean;
   /** Teilt dem Gegenüber den eigenen Stumm-Status mit (vor dem Öffnen des Kanals nur gemerkt). */
   setLocalMuted(m: boolean): void;
+  /** Teilt dem Gegenüber mit, ob man abwesend ist (vor dem Öffnen des Kanals nur gemerkt). */
+  setLocalAfk(a: boolean): void;
   handle(p: Payload): Promise<void>;
   getStats(): Promise<RTCStatsReport>;
   /** Pegel 0..1 des zuletzt empfangenen Audiopakets; 0, wenn älter als 500 ms. */
@@ -44,7 +48,9 @@ export class PeerLink implements PeerLinkLike {
   cid = '';
   name = '';
   remoteMuted = false;
+  remoteAfk = false;
   private localMuted = false;
+  private localAfk = false;
   private readonly ctl: RTCDataChannel;
   private makingOffer = false;
   private ignoreOffer = false;
@@ -60,8 +66,9 @@ export class PeerLink implements PeerLinkLike {
     ctl.onmessage = (e) => {
       const m = parseCtl(e.data);
       // Unverändert (etwa der Gleichstand beim Öffnen): nichts melden, sonst zeichnet die Liste ohne Grund neu.
-      if (!m || m.muted === this.remoteMuted) return;
+      if (!m || (m.muted === this.remoteMuted && m.afk === this.remoteAfk)) return;
       this.remoteMuted = m.muted;
+      this.remoteAfk = m.afk;
       o.onRemoteState();
     };
     if (o.localStream) {
@@ -122,10 +129,15 @@ export class PeerLink implements PeerLinkLike {
     this.sendState();
   }
 
+  setLocalAfk(a: boolean): void {
+    this.localAfk = a;
+    this.sendState();
+  }
+
   private sendState(): void {
     if (this.ctl.readyState !== 'open') return;
     try {
-      this.ctl.send(encodeCtl({ type: 'state', muted: this.localMuted }));
+      this.ctl.send(encodeCtl({ type: 'state', muted: this.localMuted, afk: this.localAfk }));
     } catch (err) {
       console.warn('[plaudr] Kontrollkanal sendet nicht', err);
     }

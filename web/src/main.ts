@@ -72,13 +72,14 @@ let callAudio: {
 } | null = null;
 
 // Plattform (Browser oder Desktop). Die Aktionen greifen auf das laufende Gespräch zu, sobald es eines gibt.
-let callActions: Pick<AppActions, 'setMode' | 'setPressed' | 'toggleMute'> | null = null;
+let callActions: Pick<AppActions, 'setMode' | 'setPressed' | 'toggleMute' | 'toggleAfk'> | null = null;
 /** Bleibt nach dem Verlassen gesetzt: Ein zweiter Aufruf (etwa Beenden gleich nach „Raum verlassen“) wartet auf dasselbe Verlassen. */
 let callLeave: (() => Promise<void>) | null = null;
 const appActions: AppActions = {
   setMode: (m) => callActions?.setMode(m),
   setPressed: (b) => callActions?.setPressed(b),
   toggleMute: () => callActions?.toggleMute(),
+  toggleAfk: () => callActions?.toggleAfk(),
   leave: async () => void (await callLeave?.()),
 };
 const platformReady: Promise<Platform> = loadPlatform(appActions);
@@ -247,8 +248,10 @@ async function join(secret: string): Promise<void> {
     const e = loadRooms().find((r) => r.secret === secret);
     return e ? roomTitle(e, Date.now()) : 'Raum';
   };
+  /** Abwesend (Spec §14.2): Mikrofon und Wiedergabe aus; der gewählte Modus bleibt gespeichert. */
+  let afk = false;
   const report = (inCallNow = true) =>
-    pushState({ inCall: inCallNow, roomTitle: inCallNow ? title() : null, peerCount: inCallNow ? peerCount : 0, mode: settings.mode, sending, hasMic: !!capture });
+    pushState({ inCall: inCallNow, roomTitle: inCallNow ? title() : null, peerCount: inCallNow ? peerCount : 0, mode: settings.mode, sending, hasMic: !!capture, afk: inCallNow && afk });
   const [capture, iceServers, { roomId, roomKey }] = await Promise.all([
     openCapture(settings),
     fetchIceServers(TURN_URL),
@@ -287,12 +290,23 @@ async function join(secret: string): Promise<void> {
     onHello,
   });
   // Ohne Mikrofon oder im Modus Stumm sehen die anderen „stumm geschaltet“ (Kontrollkanal, Spec §6).
-  const syncMuted = () => mesh.setMuted(!capture || settings.mode === 'muted');
+  const syncMuted = () => mesh.setMuted(!capture || settings.mode === 'muted' || afk);
+  /** Schaltet abwesend um, ohne Ton und ohne die Aufnahme anzufassen. */
+  const markAfk = (on: boolean) => {
+    afk = on;
+    view.setPlaybackMuted(on);
+    mesh.setAfk(on);
+    syncMuted();
+  };
   const setSettings = async (p: Partial<AudioSettings>) => {
     const wasMuted = settings.mode === 'muted';
     settings = { ...settings, ...p };
     if (settings.mode !== 'muted') lastVoice = settings.mode;
-    if (capture && wasMuted !== (settings.mode === 'muted')) sound(wasMuted ? 'mute-off' : 'mute-on');
+    // Einen Modus wählen beendet abwesend.
+    if (p.mode !== undefined && afk) {
+      markAfk(false);
+      sound('afk-off');
+    } else if (capture && wasMuted !== (settings.mode === 'muted')) sound(wasMuted ? 'mute-off' : 'mute-on');
     saveAudioSettings(settings);
     if (p.mode !== undefined) syncMuted();
     await capture?.update(p);
@@ -336,14 +350,32 @@ async function join(secret: string): Promise<void> {
   quietUntil = performance.now() + JOIN_QUIET_MS;
 
   // Ohne Mikrofon gibt es nichts stummzuschalten.
+  const toggleAfk = () => {
+    markAfk(!afk);
+    sound(afk ? 'afk-on' : 'afk-off');
+    void capture?.update({ mode: afk ? 'muted' : settings.mode });
+    report();
+    controls.render();
+  };
+  // Stumm umschalten beendet abwesend, zurück in den gewählten Modus.
   const toggleMute = () => {
+    if (afk) return toggleAfk();
     if (capture) void setSettings({ mode: toggleMuted(settings.mode, lastVoice).mode }).then(controls.render);
   };
-  const controls = initControls({ capture, settings: () => settings, setSettings, globalKey: () => activeShortcutLabel(platform), toggleMute });
+  const controls = initControls({
+    capture,
+    settings: () => settings,
+    setSettings,
+    globalKey: () => activeShortcutLabel(platform),
+    toggleMute,
+    afk: () => afk,
+    toggleAfk,
+  });
   const actions = (callActions = {
     setMode: (m) => void setSettings({ mode: m }).then(controls.render),
     setPressed: controls.setPressed,
     toggleMute,
+    toggleAfk,
   });
   // Die globale Taste wird beim Start der App erst nach und nach belegt: Hinweis am PTT-Knopf nachziehen.
   void platformReady.then((p) =>

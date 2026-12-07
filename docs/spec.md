@@ -381,16 +381,20 @@ die kleinen zuerst (M6), die großen als eigene Meilensteine (P2, P3).
 - Tray „Stumm schalten“, globale Taste und `M` teilen sich den gemerkten Modus davor. PTT- und Stummtaste
   dürfen nicht dieselbe Taste sein; die Einstellungen lehnen das mit Hinweis ab.
 
-### 14.2 AFK · klein
+### 14.2 AFK · klein · umgesetzt
 
 - Eigener Zustand „abwesend“: Mikrofon zu (wie Stumm) **und** Wiedergabe still (alle `<audio>`
   stumm), damit niemand ins Leere redet und man selbst nichts verpasst, ohne es zu merken.
 - Die anderen sehen „abwesend“ statt „stumm geschaltet“: `ctl` bekommt `{"type":"state",
   "muted":true,"afk":true}`; ältere Gegenstellen ignorieren `afk` und zeigen „stumm geschaltet“.
-- Ein- und Ausschalten über einen Knopf im Gespräch, im Tray und optional per globaler Taste.
-  Zurück kehrt man in den Modus davor.
+- Ein über den Knopf „Abwesend“ neben „Verlassen“ oder im Tray („Abwesend (AFK)“). Solange abwesend:
+  Hinweis über dem Modus-Umschalter mit „Wieder da“, kein Modus markiert, Tray-Status „Abwesend“,
+  Stumm und Automatisch im Tray gesperrt, die PTT-Taste sendet nicht.
+- Aus über „Wieder da“ (Fenster und Tray), die Wahl eines Modus, Taste `M` oder die Stummtaste. Zurück in
+  den gewählten Modus; er bleibt während der Abwesenheit gespeichert.
+- Eine eigene globale AFK-Taste gibt es nicht; die Stummtaste beendet abwesend.
 
-### 14.3 Akustische Rückmeldung · klein
+### 14.3 Akustische Rückmeldung · klein · umgesetzt
 
 - Kurze, leise Töne, untereinander unterscheidbar, lokal erzeugt per WebAudio (Oszillator mit
   Hüllkurve, keine Audiodateien, kein Gewicht im Bündel). Drei Klangfarben zur Wahl (Weich: Sinus;
@@ -401,6 +405,9 @@ die kleinen zuerst (M6), die großen als eigene Meilensteine (P2, P3).
   - selbst auflegen: drei Töne abwärts
   - AFK an und aus: wie Stumm, aber gedoppelt
 - Gehen nur lokal raus, nie ins Mikrofon (eigener Ausgang, nicht durch die Aufnahmekette).
+- Wer beim eigenen Beitritt schon da ist, löst kein „kommt“ aus (3 s Ruhe nach dem Start). Kommen oder
+  gehen mehrere zugleich, klingt es einmal. Beim Auflegen wartet das Verlassen, bis der Ton verklungen ist
+  (etwa 0,5 s). Ohne Nutzergeste (Auto-Beitritt) bleiben die Töne bis zum ersten Klick still.
 - Auswahl „Töne“ in den Einstellungen: Weich, Glas, Holz, Aus; Standard Glas.
 
 ### 14.4 Kurznachrichten · klein

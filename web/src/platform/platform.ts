@@ -8,6 +8,8 @@ export interface AppState {
   mode: SpeakMode;
   sending: boolean;
   hasMic: boolean;
+  /** Abwesend: Mikrofon und Wiedergabe aus (Spec §14.2). */
+  afk: boolean;
 }
 
 export interface AppActions {
@@ -15,6 +17,8 @@ export interface AppActions {
   setPressed(b: boolean): void;
   /** Stumm an, oder zurück in den Modus davor (Tray, globale Stummtaste). */
   toggleMute(): void;
+  /** Abwesend an oder aus (Tray). */
+  toggleAfk(): void;
   /** Verlässt den Raum und löst danach auf, ohne die Seite zu wechseln. */
   leave(): Promise<void>;
   showWindow?(): void;

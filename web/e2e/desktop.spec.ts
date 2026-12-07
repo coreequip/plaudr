@@ -472,6 +472,7 @@ test('Desktop: Tray-Menü folgt dem Gespräch, Raum verlassen führt zu den Räu
     '---',
     '(Stumm schalten)',
     '(Automatisch sprechen)',
+    '(Abwesend (AFK))',
     'Fenster zeigen',
     '---',
     '(Raum verlassen)',
@@ -490,6 +491,7 @@ test('Desktop: Tray-Menü folgt dem Gespräch, Raum verlassen führt zu den Räu
     '---',
     'Stumm schalten',
     '✓ Automatisch sprechen',
+    'Abwesend (AFK)',
     'Fenster zeigen',
     '---',
     'Raum verlassen',
@@ -517,6 +519,19 @@ test('Desktop: Tray-Menü folgt dem Gespräch, Raum verlassen führt zu den Räu
   expect(await menu()).toContain('(Stumm)');
   await click('Stummschaltung aufheben');
   await expect(page.locator('#mode-ptt')).toHaveAttribute('aria-pressed', 'true');
+
+  // Abwesend aus dem Tray: Status, Stumm und Automatisch gesperrt, die globale Taste sendet nicht.
+  await click('Abwesend (AFK)');
+  await expect(page.locator('#afk-banner')).toBeVisible();
+  await expect.poll(menu).toContain('(Abwesend)');
+  expect(await menu()).toContain('(Stumm schalten)');
+  await page.evaluate(() => window.fakeShortcut!.fire('Alt+Space', 'Pressed'));
+  await expect(page.locator('#ptt')).toBeHidden();
+  expect(await page.evaluate(() => window.plaudr!.activity().open)).toBe(false);
+  await page.evaluate(() => window.fakeShortcut!.fire('Alt+Space', 'Released'));
+  await click('Wieder da');
+  await expect(page.locator('#afk-banner')).toBeHidden();
+  await expect.poll(menu).toContain('(Push-to-Talk (Alt+Leertaste))');
 
   await click('Raum verlassen');
   await expect(page.locator('#start')).toBeVisible();
@@ -641,8 +656,9 @@ test('Desktop: Link im Gespräch verlässt den Raum sauber, betritt den neuen, k
   await page.evaluate((u) => window.fakeApp!.openUrl([u]), `plaudr://${next.slice(1)}/`);
   // Ben sieht Anna sofort gehen (Verlassen vor dem Neuladen), nicht erst nach der Gnadenfrist.
   await expect.poll(() => peerCount(ben), { timeout: 3000 }).toBe(0);
+  // Der Wechsel folgt erst, wenn der Auflegeton verklungen ist.
+  await expect.poll(() => hashOf(page)).toBe(next);
   await expectDirectCall(page);
-  expect(await hashOf(page)).toBe(next);
   // Dieselbe Identität im neuen Raum, ein einziges Tray-Symbol, dessen Menü dem neuen Gespräch folgt.
   expect(await page.evaluate(() => window.plaudr!.selfId)).toBe(selfId);
   await expect.poll(() => page.evaluate(() => window.fakeApp!.trays)).toBe(1);

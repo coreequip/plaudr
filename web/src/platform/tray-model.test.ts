@@ -9,8 +9,9 @@ const imGespraech: AppState = {
   mode: 'ptt',
   sending: false,
   hasMic: true,
+  afk: false,
 };
-const keinGespraech: AppState = { inCall: false, roomTitle: null, peerCount: 0, mode: 'ptt', sending: false, hasMic: false };
+const keinGespraech: AppState = { inCall: false, roomTitle: null, peerCount: 0, mode: 'ptt', sending: false, hasMic: false, afk: false };
 
 const eintrag = (m: ReturnType<typeof trayModel>, id: string) => m.items.find((i) => i.id === id)!;
 
@@ -22,11 +23,12 @@ describe('Tray-Menü', () => {
     expect(m.items.map((i) => i.label)).toEqual([
       'Stumm schalten',
       'Automatisch sprechen',
+      'Abwesend (AFK)',
       'Fenster zeigen',
       'Raum verlassen',
       'plaudr beenden',
     ]);
-    expect(m.items.map((i) => i.id)).toEqual(['mute', 'auto', 'show', 'leave', 'quit']);
+    expect(m.items.map((i) => i.id)).toEqual(['mute', 'auto', 'afk', 'show', 'leave', 'quit']);
     expect(m.items.every((i) => i.enabled)).toBe(true);
     expect(m.icon).toBe('idle');
     expect(m.tooltip).toBe('plaudr · Spieleabend · Push-to-Talk (⌥ Leertaste)');
@@ -74,6 +76,19 @@ describe('Tray-Menü', () => {
     expect(eintrag(m, 'quit').enabled).toBe(true);
   });
 
+  test('abwesend: Status „Abwesend“, „Wieder da“, Stumm und Automatisch gesperrt, auch ohne Mikrofon', () => {
+    for (const hasMic of [true, false]) {
+      const m = trayModel({ ...imGespraech, hasMic, afk: true }, '⌥ Leertaste');
+      expect(m.status).toBe('Abwesend');
+      expect(eintrag(m, 'afk').label).toBe('Wieder da');
+      expect(eintrag(m, 'afk').enabled).toBe(true);
+      expect(eintrag(m, 'mute').enabled).toBe(false);
+      expect(eintrag(m, 'auto').enabled).toBe(false);
+    }
+    expect(eintrag(trayModel(keinGespraech, null), 'afk').enabled).toBe(false);
+    expect(eintrag(trayModel({ ...imGespraech, hasMic: false }, null), 'afk').enabled).toBe(true);
+  });
+
   test('sending → grünes Symbol, sonst idle', () => {
     expect(trayModel({ ...imGespraech, sending: true }, null).icon).toBe('sending');
     expect(trayModel({ ...imGespraech, mode: 'vad', sending: true }, null).icon).toBe('sending');
@@ -87,6 +102,7 @@ describe('Tray-Menü', () => {
       { ...imGespraech, mode: 'muted' },
       { ...imGespraech, mode: 'vad', sending: true },
       { ...imGespraech, hasMic: false },
+      { ...imGespraech, afk: true },
     ];
     for (const s of zustaende) {
       for (const label of [null, '⌥ Leertaste', 'Alt+Leertaste']) {

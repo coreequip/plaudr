@@ -232,3 +232,8 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
   position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px;
   background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--fg); font-weight: 600;
 }
+.foot-row #afk { height: 44px; padding: 0 14px; }
+.afk-banner { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--fg); font-size: 0.875rem; }
+.afk-banner span { flex: 1; min-width: 0; }
+.afk-banner button { height: 40px; padding: 0 14px; flex: none; }
+#peers li.afk { opacity: 0.6; }

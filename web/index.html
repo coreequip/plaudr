@@ -120,6 +120,10 @@
           </details>
         </div>
         <footer class="call-foot">
+          <div id="afk-banner" class="afk-banner" role="status" hidden>
+            <span>Du bist abwesend: Mikrofon und Ton sind aus.</span>
+            <button id="afk-back" class="primary">Wieder da</button>
+          </div>
           <div class="modes" role="group" aria-label="Sprechmodus">
             <button id="mode-vad" aria-pressed="false">Automatisch</button>
             <button id="mode-ptt" aria-pressed="false">Push-to-Talk</button>
@@ -139,6 +143,7 @@
           </button>
           <div class="foot-row">
             <label class="check"><input id="denoise" type="checkbox" /> Rauschunterdrückung</label>
+            <button id="afk" class="outline" title="Mikrofon und Ton aus, die anderen sehen „abwesend“">Abwesend</button>
             <button id="leave" class="danger">Verlassen</button>
           </div>
         </footer>
