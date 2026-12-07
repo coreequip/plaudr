@@ -32,6 +32,8 @@ class FakeLink implements PeerLinkLike {
   remoteAfk = false;
   localMuted: boolean[] = [];
   localAfk: boolean[] = [];
+  outbox: { id: string; text: string; priv: boolean }[] = [];
+  open = true;
   constructor(readonly opts: PeerLinkOptions) {}
   get peerId() { return this.opts.peerId; }
   async handle(p: Payload) { this.handled.push(p); }
@@ -41,6 +43,7 @@ class FakeLink implements PeerLinkLike {
   remoteSdp() { return null; }
   setLocalMuted(m: boolean) { this.localMuted.push(m); }
   setLocalAfk(a: boolean) { this.localAfk.push(a); }
+  sendMsg(m: { id: string; text: string; priv: boolean }) { if (this.open) this.outbox.push(m); return this.open; }
   close() { this.closed = true; }
 }
 
@@ -50,6 +53,7 @@ let gone: string[];
 let mesh: Mesh;
 let hellos: [string, string][];
 let changes: PeerView[][];
+let received: [string, string, boolean][];
 
 const hello = (from: string, cid = 'c-' + from, name = from, sid = 'S-' + from) =>
   sig.emitMsg({ kind: 'hello', from, cid, body: { pub: 'PUB-' + from, sid, name, caps: [] } });
@@ -62,11 +66,13 @@ beforeEach(() => {
   gone = [];
   hellos = [];
   changes = [];
+  received = [];
   mesh = new Mesh({
     signaling: sig, selfId: 'M', selfPub: 'PUB-M', sid: 'S-M', name: 'Mira', localStream: null, iceServers: [],
     createLink: (o) => { const l = new FakeLink(o); links.push(l); return l; },
     onTrack: () => {}, onPeerGone: (id) => gone.push(id), onChange: (p) => changes.push(p),
     onHello: (id, n) => hellos.push([id, n]),
+    onMsg: (id, m) => received.push([id, m.text, m.priv]),
   });
   mesh.start();
 });
@@ -298,5 +304,33 @@ describe('Stumm-Status', () => {
     changes = [];
     old.opts.onRemoteState();
     expect(changes).toEqual([]);
+  });
+});
+
+describe('Kurznachrichten', () => {
+  test('an alle: jeder offene Link bekommt sie mit derselben id, geliefert wird die Liste der Empfänger', () => {
+    hello('B');
+    hello('C');
+    linksFor('C')[0].open = false;
+    expect(mesh.sendMsg('hallo', null)).toEqual(['B']);
+    const m = linksFor('B')[0].outbox[0];
+    expect(m).toMatchObject({ text: 'hallo', priv: false });
+    expect(m.id).toMatch(/^[A-Za-z0-9_-]{8,32}$/);
+  });
+  test('an eine Person: nur deren Link, als privat markiert; Unbekannte bekommt niemand', () => {
+    hello('B');
+    hello('C');
+    expect(mesh.sendMsg('psst', 'C')).toEqual(['C']);
+    expect(linksFor('B')[0].outbox).toEqual([]);
+    expect(linksFor('C')[0].outbox[0]).toMatchObject({ text: 'psst', priv: true });
+    expect(mesh.sendMsg('x', 'Z')).toEqual([]);
+  });
+  test('empfangen: mit peerId des Absenders, nur vom aktuellen Link', () => {
+    hello('B');
+    linksFor('B')[0].opts.onMsg!({ id: 'm', text: 'servus', priv: true });
+    expect(received).toEqual([['B', 'servus', true]]);
+    hello('B', 'c-B2', 'B', 'S-B2');
+    linksFor('B')[0].opts.onMsg!({ id: 'm', text: 'alt', priv: false });
+    expect(received).toEqual([['B', 'servus', true]]);
   });
 });

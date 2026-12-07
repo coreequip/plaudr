@@ -237,3 +237,20 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 .afk-banner span { flex: 1; min-width: 0; }
 .afk-banner button { height: 40px; padding: 0 14px; flex: none; }
 #peers li.afk { opacity: 0.6; }
+.chat { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 12px; }
+.chat summary { cursor: pointer; font-weight: 600; font-size: 0.875rem; display: flex; align-items: center; gap: 8px; }
+.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--accent-fg); font-size: 0.75rem; display: inline-grid; place-items: center; }
+#chat-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; }
+#chat-empty { margin-top: 8px; }
+.msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 0.75rem; color: var(--muted); }
+.msg-name { font-weight: 600; color: var(--fg); }
+.msg.mine .msg-name { color: var(--accent); }
+.msg-tag { color: var(--accent); }
+.msg-copy { margin-left: auto; font-size: 0.75rem; }
+.msg-text { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg-text a { color: var(--accent); }
+.chat-form { display: flex; gap: 6px; margin-top: 10px; }
+.chat-form select { flex: 0 1 8rem; min-width: 0; height: 40px; }
+.chat-form input { flex: 1; min-width: 0; height: 40px; }
+.chat-form button { height: 40px; padding: 0 14px; flex: none; }
+#peers li .avatar, #peers li .name { cursor: pointer; }

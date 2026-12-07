@@ -21,6 +21,7 @@ import { Signaling, type SignalingStats } from './signaling/signaling';
 import { initBackupPanel, showBackupState } from './ui/backup-panel';
 import { initCallHeader } from './ui/call-view';
 import { initControls } from './ui/controls';
+import { initChat } from './ui/chat';
 import { initDebug } from './ui/debug';
 import { loadPrefs, savePrefs } from './ui/prefs';
 import { initRoomsView } from './ui/rooms-view';
@@ -274,6 +275,7 @@ async function join(secret: string): Promise<void> {
     peerCount = peers.length;
     report();
     view.renderPeers(peers);
+    chat.peersChanged(peers);
     settingsView?.refreshPeers();
     const before = seen.size;
     for (const p of peers) if (p.name) seen.add(p.name);
@@ -282,12 +284,18 @@ async function join(secret: string): Promise<void> {
   const drone = new RoomWS(ROOMWS_CHANNEL, { url: ROOMWS_URL });
   const selfId = me.peerId;
   const signaling = new Signaling({ drone, roomId, roomKey, identity: me });
+  const chat = initChat({ send: (text, to) => mesh.sendMsg(text, to), clickableLinks: !isDesktop() });
+  view.onPeerClick((id) => chat.writeTo(id));
   const mesh = new Mesh({
     signaling, selfId, selfPub: me.pub, name, localStream, iceServers,
     onTrack: view.attachAudio,
     onPeerGone: view.detachAudio,
     onChange,
     onHello,
+    onMsg: (from, m) => {
+      chat.received(mesh.peers().find((p) => p.peerId === from), m);
+      sound('message');
+    },
   });
   // Ohne Mikrofon oder im Modus Stumm sehen die anderen „stumm geschaltet“ (Kontrollkanal, Spec §6).
   const syncMuted = () => mesh.setMuted(!capture || settings.mode === 'muted' || afk);

@@ -17,11 +17,21 @@ describe('parseCtl', () => {
     ['null', 'null'],
     ['Zahl', 42],
     ['ArrayBuffer', new ArrayBuffer(8)],
-    ['zu langer String', 'x'.repeat(2000)],
-    ['zu lang trotz gültigem JSON', '{"type":"state","muted":true,"x":"' + 'a'.repeat(1100) + '"}'],
+    ['zu langer String', 'x'.repeat(20_000)],
+    ['zu lang trotz gültigem JSON', '{"type":"state","muted":true,"x":"' + 'a'.repeat(20_000) + '"}'],
+    ['msg ohne Text', '{"type":"msg","id":"a"}'],
+    ['msg mit leerem Text', '{"type":"msg","id":"a","text":""}'],
+    ['msg mit zu langem Text', '{"type":"msg","id":"a","text":"' + 'a'.repeat(2001) + '"}'],
+    ['msg ohne id', '{"type":"msg","text":"hi"}'],
+    ['msg mit zu langer id', '{"type":"msg","id":"' + 'a'.repeat(33) + '","text":"hi"}'],
     ['undefined', undefined],
   ])('gibt null für %s', (_n, input) => {
     expect(parseCtl(input)).toBeNull();
+  });
+  test('liest eine Kurznachricht, privat nur bei true', () => {
+    expect(parseCtl('{"type":"msg","id":"x1","text":"Hallo"}')).toEqual({ type: 'msg', id: 'x1', text: 'Hallo', priv: false });
+    expect(parseCtl('{"type":"msg","id":"x1","text":"Hallo","priv":true}')).toEqual({ type: 'msg', id: 'x1', text: 'Hallo', priv: true });
+    expect(parseCtl(encodeCtl({ type: 'msg', id: 'x2', text: 'ä'.repeat(2000), priv: true }))).toEqual({ type: 'msg', id: 'x2', text: 'ä'.repeat(2000), priv: true });
   });
   test('encodeCtl und parseCtl sind zueinander passend', () => {
     expect(parseCtl(encodeCtl({ type: 'state', muted: true, afk: true }))).toEqual({ type: 'state', muted: true, afk: true });

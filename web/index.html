@@ -103,6 +103,17 @@
           <span id="peer-count" class="section-label">IM RAUM (0)</span>
           <ul id="peers"></ul>
           <p id="alone">Noch niemand da. Schick den Link herum.</p>
+          <details id="chat" class="chat">
+            <summary>Nachrichten <span id="chat-unread" class="badge" hidden>0</span></summary>
+            <ol id="chat-list"></ol>
+            <p id="chat-empty" class="hint">Noch keine Nachrichten. Sie gehen direkt an die anderen, nichts wird gespeichert.</p>
+            <form id="chat-form" class="chat-form">
+              <select id="chat-to" aria-label="Empfänger"><option value="">Alle</option></select>
+              <input id="chat-text" type="text" maxlength="2000" autocomplete="off" placeholder="Nachricht" aria-label="Nachricht" aria-describedby="chat-error" />
+              <button id="chat-send" class="primary" type="submit">Senden</button>
+            </form>
+            <span id="chat-error" class="field-error" role="alert" hidden></span>
+          </details>
           <div class="grow"></div>
           <details id="debug">
             <summary>Debug</summary>
@@ -218,7 +229,7 @@
               <button id="sound-holz" aria-pressed="false">Holz</button>
               <button id="sound-off" aria-pressed="false">Aus</button>
             </div>
-            <span class="hint">Kurze Töne bei Stumm, Abwesend, Kommen, Gehen und Auflegen. Nur du hörst sie.</span>
+            <span class="hint">Kurze Töne bei Stumm, Abwesend, Kommen, Gehen, Auflegen und Nachrichten. Nur du hörst sie.</span>
           </section>
 
           <section class="set-card" aria-labelledby="set-look">

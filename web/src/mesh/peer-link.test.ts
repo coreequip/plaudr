@@ -57,17 +57,20 @@ let sent: { kind: string; body: any }[];
 let link: PeerLink;
 let pc: FakePC;
 let remoteStates: number;
+let msgs: { id: string; text: string; priv: boolean }[];
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('RTCPeerConnection', FakePC);
   states = [];
   remoteStates = 0;
+  msgs = [];
   sent = [];
   link = new PeerLink({
     peerId: 'B', polite: false, iceServers: [], localStream: null,
     send: (kind, body) => sent.push({ kind, body }), onTrack: () => {}, onState: (s) => states.push(s),
     onRemoteState: () => remoteStates++,
+    onMsg: (m) => msgs.push(m),
   });
   pc = FakePC.last;
 });
@@ -180,6 +183,16 @@ describe('Kontrollkanal', () => {
     pc.channel.onmessage!({ data: '{"type":"state","muted":true,"afk":true}' });
     expect(link.remoteAfk).toBe(true);
     expect(remoteStates).toBe(2);
+  });
+  test('Kurznachricht: senden nur bei offenem Kanal, empfangen meldet sie, state bleibt unberührt', () => {
+    expect(link.sendMsg({ id: 'm1', text: 'hallo', priv: false })).toBe(false);
+    expect(pc.channel.sent).toEqual([]);
+    open();
+    expect(link.sendMsg({ id: 'm1', text: 'hallo', priv: true })).toBe(true);
+    expect(JSON.parse(pc.channel.sent.at(-1)!)).toEqual({ type: 'msg', id: 'm1', text: 'hallo', priv: true });
+    pc.channel.onmessage!({ data: '{"type":"msg","id":"m2","text":"servus"}' });
+    expect(msgs).toEqual([{ id: 'm2', text: 'servus', priv: false }]);
+    expect(remoteStates).toBe(0);
   });
   test('wiederholter gleicher state meldet nichts', () => {
     pc.channel.onmessage!({ data: '{"type":"state","muted":false}' });

@@ -116,6 +116,8 @@ function createCard(peerId: string): HTMLLIElement {
   vol.oninput = () => setVolume(peerId, Number(vol.value));
   volLabel.append(vol);
   li.append(avatar, text, volLabel);
+  // Klick auf Bild oder Namen: dieser Person schreiben.
+  avatar.onclick = text.querySelector<HTMLElement>('.name')!.onclick = () => peerClicked(peerId);
   return li;
 }
 
@@ -185,6 +187,12 @@ export function attachAudio(peerId: string, stream: MediaStream): void {
     $('unmute-audio').hidden = false;
     playbackBlocked();
   });
+}
+
+let peerClicked: (peerId: string) => void = () => {};
+/** Klick auf Bild oder Namen einer Karte. */
+export function onPeerClick(f: (peerId: string) => void): void {
+  peerClicked = f;
 }
 
 let playbackMuted = false;

@@ -2,7 +2,7 @@ import type { Signaling } from '../signaling/signaling';
 import type { Bodies, Payload } from '../signaling/types';
 import { randomBase64url } from '../util/base64url';
 import { summarizeStats, type PeerStats } from './stats';
-import { PeerLink, type PeerLinkLike, type PeerLinkOptions } from './peer-link';
+import { PeerLink, type MsgBody, type PeerLinkLike, type PeerLinkOptions } from './peer-link';
 
 const LEAVE_GRACE_MS = 5000;
 
@@ -33,6 +33,8 @@ export interface MeshOptions {
   onChange: (peers: PeerView[]) => void;
   /** Jedes geprüfte hello eines anderen Teilnehmers, etwa für die Kontaktliste. */
   onHello?: (peerId: string, name: string) => void;
+  /** Kurznachricht eines anderen Teilnehmers (Spec §14.4). */
+  onMsg?: (peerId: string, m: MsgBody) => void;
 }
 
 /** Hält zu jedem anderen Teilnehmer genau einen PeerLink (Full Mesh). */
@@ -82,6 +84,16 @@ export class Mesh {
   setAfk(a: boolean): void {
     this.afk = a;
     for (const l of this.links.values()) l.setLocalAfk(a);
+  }
+
+  /**
+   * Kurznachricht an alle (to = null) oder an einen Teilnehmer, über die Kontrollkanäle. Liefert die peerIds, an die
+   * sie wirklich ging (Kanal offen).
+   */
+  sendMsg(text: string, to: string | null): string[] {
+    const m: MsgBody = { id: randomBase64url(9), text, priv: to !== null };
+    const targets = to === null ? [...this.links.values()] : [this.links.get(to)].filter((l) => l !== undefined);
+    return targets.filter((l) => l.sendMsg(m)).map((l) => l.peerId);
   }
 
   /** Empfangene Audio-Bytes je Peer, für Diagnose und Tests. */
@@ -192,6 +204,9 @@ export class Mesh {
       },
       onRemoteState: () => {
         if (isCurrent()) this.changed();
+      },
+      onMsg: (m) => {
+        if (isCurrent()) this.o.onMsg?.(peerId, m);
       },
       onState: (state) => {
         if (!isCurrent()) return;

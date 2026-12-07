@@ -1,7 +1,10 @@
 import type { Bodies, Payload } from '../signaling/types';
 import { IceBatcher } from './ice-batcher';
 import { tuneOpus } from './sdp';
-import { encodeCtl, parseCtl } from './ctl';
+import { encodeCtl, parseCtl, type CtlMsg } from './ctl';
+
+/** Kurznachricht ohne Typfeld, wie Mesh und Oberfläche sie sehen. */
+export type MsgBody = Omit<CtlMsg, 'type'>;
 
 export interface PeerLinkOptions {
   peerId: string;
@@ -13,6 +16,8 @@ export interface PeerLinkOptions {
   onState: (s: RTCPeerConnectionState) => void;
   /** Das Gegenüber hat seinen Stumm-Status über den Kontrollkanal geändert. */
   onRemoteState: () => void;
+  /** Kurznachricht des Gegenübers. */
+  onMsg?: (m: MsgBody) => void;
 }
 
 export interface PeerLinkLike {
@@ -28,6 +33,8 @@ export interface PeerLinkLike {
   setLocalMuted(m: boolean): void;
   /** Teilt dem Gegenüber mit, ob man abwesend ist (vor dem Öffnen des Kanals nur gemerkt). */
   setLocalAfk(a: boolean): void;
+  /** Sendet eine Kurznachricht; false, solange der Kontrollkanal nicht offen ist. */
+  sendMsg(m: MsgBody): boolean;
   handle(p: Payload): Promise<void>;
   getStats(): Promise<RTCStatsReport>;
   /** Pegel 0..1 des zuletzt empfangenen Audiopakets; 0, wenn älter als 500 ms. */
@@ -65,6 +72,7 @@ export class PeerLink implements PeerLinkLike {
     ctl.onopen = () => this.sendState();
     ctl.onmessage = (e) => {
       const m = parseCtl(e.data);
+      if (m?.type === 'msg') return o.onMsg?.({ id: m.id, text: m.text, priv: m.priv });
       // Unverändert (etwa der Gleichstand beim Öffnen): nichts melden, sonst zeichnet die Liste ohne Grund neu.
       if (!m || (m.muted === this.remoteMuted && m.afk === this.remoteAfk)) return;
       this.remoteMuted = m.muted;
@@ -132,6 +140,17 @@ export class PeerLink implements PeerLinkLike {
   setLocalAfk(a: boolean): void {
     this.localAfk = a;
     this.sendState();
+  }
+
+  sendMsg(m: MsgBody): boolean {
+    if (this.ctl.readyState !== 'open') return false;
+    try {
+      this.ctl.send(encodeCtl({ type: 'msg', ...m }));
+      return true;
+    } catch (err) {
+      console.warn('[plaudr] Kontrollkanal sendet nicht', err);
+      return false;
+    }
   }
 
   private sendState(): void {
