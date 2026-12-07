@@ -1,10 +1,14 @@
+import { SOUND_STYLES, type SoundStyle } from '../audio/cues';
+
 export interface UiPrefs {
   theme: 'system' | 'light' | 'dark';
   hue: number | null;
   autoJoin: boolean;
+  /** Klangfarbe der Signaltöne (Spec §14.3), off: keine. */
+  sounds: SoundStyle;
 }
 
-export const DEFAULT_PREFS: UiPrefs = { theme: 'system', hue: null, autoJoin: true };
+export const DEFAULT_PREFS: UiPrefs = { theme: 'system', hue: null, autoJoin: true, sounds: 'glas' };
 
 const KEY = 'plaudr.ui';
 const THEMES: readonly UiPrefs['theme'][] = ['system', 'light', 'dark'];
@@ -30,6 +34,7 @@ export function loadPrefs(storage?: Storage): UiPrefs {
     theme: THEMES.includes(raw.theme as UiPrefs['theme']) ? (raw.theme as UiPrefs['theme']) : d.theme,
     hue: normalizeHue(raw.hue),
     autoJoin: typeof raw.autoJoin === 'boolean' ? raw.autoJoin : d.autoJoin,
+    sounds: SOUND_STYLES.includes(raw.sounds as SoundStyle) ? (raw.sounds as SoundStyle) : d.sounds,
   };
 }
 

@@ -5,6 +5,7 @@ import type { Identity } from '../crypto/identity';
 import type { PeerView } from '../mesh/mesh';
 import { detectOs, type Autostart, type Platform, type Shortcut } from '../platform/platform';
 import { recordKey } from '../platform/shortcut';
+import { playSound, SOUND_STYLES } from '../audio/cues';
 import { fingerprintWords } from '../crypto/words';
 import { mountBackupPanel, showBackupState } from './backup-panel';
 import type { UiPrefs } from './prefs';
@@ -136,6 +137,7 @@ export function initSettings(o: SettingsOptions): SettingsView {
       s.setProperty('--p-accent-fg', c.accentFg);
     }
     $<HTMLInputElement>('auto-join').checked = p.autoJoin;
+    for (const t of SOUND_STYLES) $(`sound-${t}`).setAttribute('aria-pressed', String(p.sounds === t));
   };
 
   const renderAudio = () => {
@@ -224,6 +226,14 @@ export function initSettings(o: SettingsOptions): SettingsView {
     setPrefs({ hue: null });
     renderPrefs();
   };
+  // Eine Klangfarbe wählen spielt sie gleich vor.
+  for (const t of SOUND_STYLES) {
+    $(`sound-${t}`).onclick = () => {
+      setPrefs({ sounds: t });
+      renderPrefs();
+      playSound('join', t);
+    };
+  }
   $<HTMLInputElement>('auto-join').onchange = (e) => setPrefs({ autoJoin: (e.target as HTMLInputElement).checked });
 
   // Leer wird nicht übernommen: dann steht wieder der gespeicherte Name da.

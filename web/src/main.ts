@@ -4,6 +4,7 @@ import { ROOMWS_CHANNEL, ROOMWS_URL, TURN_URL } from './config';
 import { fetchIceServers } from './ice-servers';
 import { openCapture, type Capture } from './audio/pipeline';
 import type { CaptureActivity } from './audio/messages';
+import { cueLength, playSound, presenceCues, type CueId } from './audio/cues';
 import { loadAudioSettings, saveAudioSettings, toggleMuted, type AudioSettings, type VoiceMode } from './audio/settings';
 import { Mesh, type PeerView } from './mesh/mesh';
 import { loadOrCreateIdentity, type Identity } from './crypto/identity';
@@ -41,11 +42,15 @@ declare global {
       setSettings(s: Partial<AudioSettings>): Promise<void>;
       setPressed(b: boolean): void;
       remoteSdp(peerId: string): string | null;
+      /** Gespielte Töne dieses Gesprächs, in Reihenfolge (für Tests). */
+      cues(): CueId[];
     };
   }
 }
 
 const NAME_KEY = 'plaudr.name';
+/** So lange nach dem eigenen Beitritt kein Ton für „kommt“: Wer schon da ist, meldet sich erst jetzt. */
+const JOIN_QUIET_MS = 3000;
 const CONTACTS_KEY = 'plaudr.contacts';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = idbIdentityStore();
@@ -228,6 +233,11 @@ async function join(secret: string): Promise<void> {
   // Bis das Mesh steht, gibt es nichts zu verlassen außer dem Bildschirm.
   $('leave').onclick = $('back').onclick = () => location.assign(location.pathname);
 
+  const played: CueId[] = [];
+  const sound = (id: CueId) => {
+    played.push(id);
+    playSound(id, loadPrefs().sounds);
+  };
   let settings = loadAudioSettings();
   /** Modus vor dem Stummschalten, für Stummtaste und Tray. */
   let lastVoice: VoiceMode = settings.mode === 'muted' ? 'vad' : settings.mode;
@@ -251,7 +261,13 @@ async function join(secret: string): Promise<void> {
   const localStream = capture?.stream ?? null;
   // Namen aller, die in dieser Sitzung da waren, für die Raumliste (auch wer schon wieder gegangen ist).
   const seen = new Set<string>();
+  // Töne (Spec §14.3). Wer beim eigenen Beitritt schon da ist, „kommt“ nicht: kurz nach dem Start kein Ton.
+  let present = new Set<string>();
+  let quietUntil = Infinity;
   const onChange = (peers: PeerView[]) => {
+    const now = new Set(peers.map((p) => p.peerId));
+    if (performance.now() > quietUntil) for (const c of presenceCues(present, now)) sound(c);
+    present = now;
     peerCount = peers.length;
     report();
     view.renderPeers(peers);
@@ -273,8 +289,10 @@ async function join(secret: string): Promise<void> {
   // Ohne Mikrofon oder im Modus Stumm sehen die anderen „stumm geschaltet“ (Kontrollkanal, Spec §6).
   const syncMuted = () => mesh.setMuted(!capture || settings.mode === 'muted');
   const setSettings = async (p: Partial<AudioSettings>) => {
+    const wasMuted = settings.mode === 'muted';
     settings = { ...settings, ...p };
     if (settings.mode !== 'muted') lastVoice = settings.mode;
+    if (capture && wasMuted !== (settings.mode === 'muted')) sound(wasMuted ? 'mute-off' : 'mute-on');
     saveAudioSettings(settings);
     if (p.mode !== undefined) syncMuted();
     await capture?.update(p);
@@ -315,6 +333,7 @@ async function join(secret: string): Promise<void> {
   syncMuted();
   callPeers = () => mesh.peers();
   mesh.start();
+  quietUntil = performance.now() + JOIN_QUIET_MS;
 
   // Ohne Mikrofon gibt es nichts stummzuschalten.
   const toggleMute = () => {
@@ -358,7 +377,9 @@ async function join(secret: string): Promise<void> {
       sending = false;
       report(false);
       callActions = null;
-      await mesh.leave();
+      // Der Ton soll zu Ende klingen, bevor die Seite wechselt oder die App beendet wird.
+      sound('hangup');
+      await Promise.all([mesh.leave(), new Promise((r) => setTimeout(r, cueLength('hangup') + 150))]);
     })());
   callLeave = leaveCall;
   const leave = async () => {
@@ -381,6 +402,7 @@ async function join(secret: string): Promise<void> {
     setSettings,
     setPressed: (b) => capture?.setPressed(b),
     remoteSdp: (id) => mesh.remoteSdp(id),
+    cues: () => [...played],
   };
 }
 

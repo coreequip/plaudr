@@ -17,6 +17,12 @@ describe('Oberflächen-Einstellungen', () => {
   it('liefert Standardwerte bei kaputtem JSON', () => {
     expect(loadPrefs(fake('{kaputt'))).toEqual(DEFAULT_PREFS);
   });
+  it('Töne: Glas vorgewählt, gültige Wahl bleibt, Unbekanntes wird Glas', () => {
+    expect(DEFAULT_PREFS.sounds).toBe('glas');
+    expect(loadPrefs(fake('{"sounds":"holz"}')).sounds).toBe('holz');
+    expect(loadPrefs(fake('{"sounds":"off"}')).sounds).toBe('off');
+    expect(loadPrefs(fake('{"sounds":"laut"}')).sounds).toBe('glas');
+  });
   it('liefert Standardwerte bei fremdem Inhalt', () => {
     expect(loadPrefs(fake('{"hue":"abc","theme":"blau","autoJoin":"ja"}'))).toEqual(DEFAULT_PREFS);
   });
@@ -32,8 +38,8 @@ describe('Oberflächen-Einstellungen', () => {
   });
   it('speichert und lädt einen Rundlauf', () => {
     const s = fake();
-    savePrefs({ theme: 'dark', hue: 200, autoJoin: false }, s);
-    expect(loadPrefs(s)).toEqual({ theme: 'dark', hue: 200, autoJoin: false });
+    savePrefs({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz' }, s);
+    expect(loadPrefs(s)).toEqual({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz' });
   });
   it('schluckt Fehler beim Speichern', () => {
     const wirft = { setItem: () => { throw new Error('voll'); } } as unknown as Storage;
