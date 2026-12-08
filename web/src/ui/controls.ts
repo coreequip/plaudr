@@ -130,7 +130,7 @@ export function initControls(o: ControlsOptions): Controls {
 
   const me = $('me-speaking');
   capture?.onActivity((a) => {
-    me.hidden = !a.open;
+    me.classList.toggle('off', !a.open);
     meter.show(a.vad);
   });
 

@@ -127,6 +127,12 @@ test.describe('Bedienung', () => {
   test('Lautstärke je Teilnehmer und eigene Sprechanzeige', async ({ browser }) => {
     const { a, b, aId } = await pair(browser, 'bedienunglaut');
     await expect(b.locator('#vad-meter')).toBeVisible();
+    // „du sprichst“ hält seinen Platz frei: Der Pegel darunter springt beim Erscheinen nicht.
+    const ledsTop = () => a.locator('#vad-leds').evaluate((e) => e.getBoundingClientRect().top);
+    await a.evaluate(() => document.getElementById('me-speaking')!.classList.add('off'));
+    const before = await ledsTop();
+    await a.evaluate(() => document.getElementById('me-speaking')!.classList.remove('off'));
+    expect(await ledsTop()).toBe(before);
     await b.locator(`#peers li[data-peer="${aId}"] input[data-volume]`).fill('0.3');
     await expect.poll(() => b.evaluate((id) => document.querySelector<HTMLAudioElement>(`audio[data-peer="${id}"]`)!.volume, aId)).toBeCloseTo(0.3);
     await expect(a.locator('#me-speaking')).toBeVisible({ timeout: 10_000 });

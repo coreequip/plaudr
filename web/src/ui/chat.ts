@@ -100,7 +100,7 @@ export function initChat(o: ChatOptions): Chat {
     }
     const copy = document.createElement('button');
     copy.type = 'button';
-    copy.className = 'link-button msg-copy';
+    copy.className = 'msg-copy';
     copy.textContent = 'Kopieren';
     copy.onclick = async () => {
       try {
@@ -127,6 +127,13 @@ export function initChat(o: ChatOptions): Chat {
       body.append(a);
     }
     li.append(head, body);
+    // Ohne Maus gibt es kein Darüberfahren: Ein Tippen auf die Nachricht zeigt „Kopieren“, ein zweites blendet es aus.
+    li.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse' || (e.target as Element).closest('a, button')) return;
+      const on = !li.classList.contains('tapped');
+      for (const m of list.querySelectorAll('.msg.tapped')) m.classList.remove('tapped');
+      li.classList.toggle('tapped', on);
+    });
     list.append(li);
     empty.hidden = true;
     li.scrollIntoView({ block: 'nearest' });

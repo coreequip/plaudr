@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 
 /** Eigener Raum je Test: 43 Zeichen base64url. */
 export function roomHash(label: string): string {
@@ -8,8 +8,8 @@ export function roomHash(label: string): string {
 const contexts: BrowserContext[] = [];
 
 /** Neuer, isolierter Browser-Kontext, der nach dem Test wieder geschlossen wird (siehe closeContexts). */
-export async function newContext(browser: Browser): Promise<BrowserContext> {
-  const ctx = await browser.newContext();
+export async function newContext(browser: Browser, opts: BrowserContextOptions = {}): Promise<BrowserContext> {
+  const ctx = await browser.newContext(opts);
   contexts.push(ctx);
   return ctx;
 }

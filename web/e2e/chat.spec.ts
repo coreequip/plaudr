@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { closeContexts, expectMesh, join, open, roomHash } from './helpers';
+import { closeContexts, expectMesh, join, newContext, open, openIn, roomHash } from './helpers';
 
 test.afterEach(closeContexts);
 
@@ -62,4 +62,35 @@ test('Kurznachrichten: allein im Raum bekommt sie niemand', async ({ browser }) 
   await expect(a.locator('#chat-error')).toHaveText('Die Nachricht hat niemand bekommen.');
   expect(await texts(a)).toEqual([]);
   await expect(a.locator('#chat-text')).toHaveValue('hallo?');
+});
+
+test('Kopieren erscheint beim Darüberfahren, auf Touch nach einem Tippen', async ({ browser }) => {
+  const h = roomHash('chatkopie');
+  const a = await open(browser, h);
+  const b = await openIn(await newContext(browser, { hasTouch: true }), h);
+  await join(a, 'Anna');
+  await join(b, 'Bert');
+  await expectMesh([a, b], 1);
+  await a.locator('#chat summary').click();
+  for (const t of ['eins', 'zwei']) {
+    await a.fill('#chat-text', t);
+    await a.press('#chat-text', 'Enter');
+  }
+  const opacity = (p: Page, i: number) => p.locator('#chat-list .msg-copy').nth(i).evaluate((e) => getComputedStyle(e).opacity);
+  // Nachrichten wechseln sich im Hintergrund ab.
+  const bg = (i: number) => a.locator('#chat-list .msg').nth(i).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await bg(0)).not.toBe(await bg(1));
+
+  await expect.poll(() => opacity(a, 0)).toBe('0');
+  await a.locator('#chat-list .msg').first().hover();
+  await expect.poll(() => opacity(a, 0)).toBe('1');
+
+  await b.locator('#chat summary').tap();
+  await expect.poll(() => b.locator('#chat-list .msg').count()).toBe(2);
+  await expect.poll(() => opacity(b, 1)).toBe('0');
+  await b.locator('#chat-list .msg-text').nth(1).tap();
+  await expect.poll(() => opacity(b, 1)).toBe('1');
+  await b.locator('#chat-list .msg-text').nth(0).tap();
+  await expect.poll(() => opacity(b, 0)).toBe('1');
+  await expect.poll(() => opacity(b, 1)).toBe('0');
 });
