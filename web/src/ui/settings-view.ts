@@ -11,6 +11,7 @@ import { mountBackupPanel, showBackupState } from './backup-panel';
 import type { UiPrefs } from './prefs';
 import { accentFor } from './theme';
 import { wordsOf } from './view';
+import { createLedMeter } from './led-meter';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -95,8 +96,7 @@ const THEMES: UiPrefs['theme'][] = ['system', 'light', 'dark'];
 export function initSettings(o: SettingsOptions): SettingsView {
   const mic = $<HTMLSelectElement>('mic-select');
   const threshold = $<HTMLInputElement>('vad-threshold');
-  const level = $('settings-level');
-  const mark = $('settings-mark');
+  const meter = createLedMeter($('settings-leds'));
   const denoise = $<HTMLInputElement>('settings-denoise');
   const hue = $<HTMLInputElement>('hue');
   const nameInput = $<HTMLInputElement>('settings-name');
@@ -117,7 +117,7 @@ export function initSettings(o: SettingsOptions): SettingsView {
 
   const showThreshold = (t: number) => {
     $('vad-threshold-value').textContent = pct(t);
-    mark.style.left = `${t * 100}%`;
+    meter.setThreshold(t);
   };
 
   // Beim Ziehen am Farbton schreibt die Ansicht den Regler nicht zurück, sonst springt der Griff.
@@ -329,10 +329,8 @@ export function initSettings(o: SettingsOptions): SettingsView {
       void refreshMics();
       if (timer) clearInterval(timer);
       timer = setInterval(() => {
-        const a = o.activity();
-        level.style.width = `${Math.min(1, Math.max(0, a?.vad ?? 0)) * 100}%`;
-        level.classList.toggle('open', !!a?.open);
-      }, 100);
+        meter.show(o.activity()?.vad ?? 0);
+      }, 50);
     },
     hide() {
       if (timer) clearInterval(timer);

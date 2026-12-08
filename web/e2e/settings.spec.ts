@@ -72,7 +72,7 @@ test('Test-Aufnahme zeigt Pegel und gibt das Mikrofon beim Zurück frei', async 
   const live = () =>
     page.evaluate(() => (window as unknown as { tracks: MediaStreamTrack[] }).tracks.filter((t) => t.readyState === 'live').length);
   await expect.poll(live).toBeGreaterThan(0);
-  await expect.poll(() => page.locator('#settings-level').evaluate((e) => parseFloat((e as HTMLElement).style.width) || 0), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => page.locator('#settings-leds').evaluate((e) => parseFloat((e as HTMLElement).dataset.level ?? '0')), { timeout: 10_000 }).toBeGreaterThan(0);
   await expect(page.locator('#mic-select option').first()).toHaveText('Standardgerät');
   await page.click('#settings-back');
   await expect(page.locator('#start')).toBeVisible();
@@ -90,6 +90,14 @@ test('Schwelle 70 % erscheint im Gespräch als „Schwelle 70 %“', async ({ br
   await a.click('#settings-back');
   await expect(a.locator('#call')).toBeVisible();
   await expect(a.locator('#vad-threshold-label')).toHaveText('Schwelle 70 %');
+  // LED-Pegel: 32 LEDs, das Dreieck sitzt auf der Schwelle, ab dort sind die LEDs gelb.
+  const leds = a.locator('#vad-leds .led');
+  await expect(leds).toHaveCount(32);
+  expect(await a.locator('#vad-leds .leds-mark').evaluate((e) => (e as HTMLElement).style.left)).toBe('70%');
+  await expect(a.locator('#vad-leds .led.hi')).toHaveCount(10);
+  await expect(leds.nth(21)).not.toHaveClass(/\bhi\b/);
+  await expect(leds.nth(22)).toHaveClass(/\bhi\b/);
+  await expect.poll(() => a.locator('#vad-leds').evaluate((e) => parseFloat((e as HTMLElement).dataset.level ?? '0')), { timeout: 10_000 }).toBeGreaterThan(0);
   expect(await a.evaluate(() => JSON.parse(localStorage.getItem('plaudr.audio')!).threshold)).toBeCloseTo(0.7);
 });
 
@@ -105,7 +113,7 @@ test('Einstellungen aus dem Gespräch und zurück: Mesh bleibt verbunden', async
   await expect(a.locator('#settings-name')).toHaveValue('Anna');
   await expect(a.locator('#settings-name-hint')).toHaveText('Gilt ab dem nächsten Beitritt.');
   // Im Gespräch kommt der Pegel aus der Gesprächs-Aufnahme.
-  await expect.poll(() => a.locator('#settings-level').evaluate((e) => parseFloat((e as HTMLElement).style.width) || 0), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => a.locator('#settings-leds').evaluate((e) => parseFloat((e as HTMLElement).dataset.level ?? '0')), { timeout: 10_000 }).toBeGreaterThan(0);
   await a.locator('#settings-denoise').uncheck();
   await a.waitForTimeout(1000);
   await expectMesh([a, b], 1);

@@ -3,6 +3,7 @@ import { bindMuteKey, bindPttKeys } from '../audio/ptt-keys';
 import { PttButton } from './ptt-button';
 import type { AudioSettings } from '../audio/settings';
 import type { SpeakMode } from '../audio/gate';
+import { createLedMeter } from './led-meter';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const MODES: SpeakMode[] = ['vad', 'ptt', 'muted'];
@@ -50,9 +51,10 @@ const HOLD_LABEL = 'Zum Sprechen halten oder antippen';
 export function initControls(o: ControlsOptions): Controls {
   const { capture } = o;
   const hint = $('ptt').querySelector<HTMLElement>('.ptt-hint')!;
+  const meter = createLedMeter($('vad-leds'));
   const showThreshold = (t: number) => {
     $('vad-threshold-label').textContent = `Schwelle ${pct(t)}`;
-    $('vad-mark').style.left = `${t * 100}%`;
+    meter.setThreshold(t);
   };
   const render = () => {
     const s = o.settings();
@@ -127,11 +129,9 @@ export function initControls(o: ControlsOptions): Controls {
   hint.hidden = !matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   const me = $('me-speaking');
-  const level = $('vad-level');
   capture?.onActivity((a) => {
     me.hidden = !a.open;
-    level.style.width = `${Math.min(1, Math.max(0, a.vad)) * 100}%`;
-    level.classList.toggle('open', a.open);
+    meter.show(a.vad);
   });
 
   render();
