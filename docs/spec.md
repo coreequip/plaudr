@@ -437,6 +437,8 @@ Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
   kann jederzeit teilen, größter Strom groß, weitere als Vorschaubilder, Vollbild.
 - In plaudr als zusätzliche Videospur auf den bestehenden Verbindungen; neu aushandeln über
   das vorhandene Perfect Negotiation, Signaling bleibt verschlüsselt wie bisher.
+- Probe (Debug-Panel, 2026-12-11): In der Mac-App (WKWebView) gehen `getDisplayMedia` und Bild-im-Bild;
+  Windows-App (WebView2) noch offen.
 - Zu klären: `getDisplayMedia` in den WebViews (WebView2 unter Windows, WKWebView unter macOS),
   Bandbreite im Mesh bei 3 bis 4 Teilnehmern, Übernahme von Code oder nur der Bedienung aus
   roomshare.
