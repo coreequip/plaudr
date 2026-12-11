@@ -100,20 +100,26 @@
         <div class="call-body" aria-label="Teilnehmer" role="region">
           <p id="notice" role="status" hidden></p>
           <button id="unmute-audio" class="primary" hidden>Ton aktivieren</button>
-          <span id="peer-count" class="section-label">IM RAUM (0)</span>
+          <div class="peers-head">
+            <span id="peer-count" class="section-label">IM RAUM (0)</span>
+            <div id="chat-peers" class="chat-peers"><span class="minis"></span><span id="chat-peers-text"></span></div>
+            <button id="chat-toggle" class="icon chat-toggle" type="button" aria-pressed="false" aria-controls="chat" aria-label="Nachrichten" title="Nachrichten"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span id="chat-unread" class="badge" hidden>0</span></button>
+          </div>
           <ul id="peers"></ul>
           <p id="alone">Noch niemand da. Schick den Link herum.</p>
-          <details id="chat" class="chat">
-            <summary>Nachrichten <span id="chat-unread" class="badge" hidden>0</span></summary>
+          <section id="chat" class="chat" aria-label="Nachrichten">
             <ol id="chat-list"></ol>
             <p id="chat-empty" class="hint">Noch keine Nachrichten. Sie gehen direkt an die anderen, nichts wird gespeichert.</p>
-            <form id="chat-form" class="chat-form">
-              <select id="chat-to" aria-label="Empfänger"><option value="">Alle</option></select>
-              <input id="chat-text" type="text" maxlength="2000" autocomplete="off" placeholder="Nachricht" aria-label="Nachricht" aria-describedby="chat-error" />
-              <button id="chat-send" class="primary" type="submit">Senden</button>
-            </form>
+            <div class="chat-compose">
+              <div id="chat-to-menu" class="chat-to-menu" role="menu" aria-label="Senden an" hidden></div>
+              <form id="chat-form" class="chat-form">
+                <input id="chat-text" type="text" maxlength="2000" autocomplete="off" placeholder="Nachricht an alle" aria-label="Nachricht" aria-describedby="chat-error" />
+                <button id="chat-to" class="chat-round" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-to-menu" aria-label="Empfänger: alle" title="Empfänger: alle" data-to=""><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg><span class="chat-to-dot" aria-hidden="true"></span></button>
+                <button id="chat-send" class="chat-round send" type="submit" aria-label="Senden" title="Senden"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
+              </form>
+            </div>
             <span id="chat-error" class="field-error" role="alert" hidden></span>
-          </details>
+          </section>
           <div class="grow"></div>
           <details id="debug">
             <summary>Debug</summary>
@@ -162,8 +168,8 @@
           </button>
           <div class="foot-row">
             <label class="check"><input id="denoise" type="checkbox" /> Rauschunterdrückung</label>
-            <button id="afk" class="outline" title="Mikrofon und Ton aus, die anderen sehen „abwesend“">Abwesend</button>
-            <button id="leave" class="danger">Verlassen</button>
+            <button id="afk" class="foot-icon outline" aria-label="Abwesend" title="Abwesend: Mikrofon und Ton aus, die anderen sehen „abwesend“"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/></svg></button>
+            <button id="leave" class="foot-icon leave" aria-label="Verlassen" title="Gespräch verlassen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" x2="2" y1="2" y2="22"/></svg></button>
           </div>
         </footer>
         <div id="audio" hidden></div>

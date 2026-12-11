@@ -14,7 +14,7 @@ test('Kurznachrichten: an alle, an eine Person per Klick auf die Karte, Zähler,
   await join(c, 'Cem');
   await expectMesh([a, b, c], 2);
 
-  await a.locator('#chat summary').click();
+  await a.locator('#chat-toggle').click();
   await a.fill('#chat-text', 'Hallo zusammen https://plaudr.room.ws/');
   await a.press('#chat-text', 'Enter');
   await expect(a.locator('#chat-text')).toHaveValue('');
@@ -26,7 +26,7 @@ test('Kurznachrichten: an alle, an eine Person per Klick auf die Karte, Zähler,
   // Im Browser ist der Link anklickbar und öffnet einen neuen Tab ohne Verweis zurück.
   await expect(b.locator('#chat-list a')).toHaveAttribute('href', 'https://plaudr.room.ws/');
   await expect(b.locator('#chat-list a')).toHaveAttribute('rel', 'noopener noreferrer');
-  await b.locator('#chat summary').click();
+  await b.locator('#chat-toggle').click();
   await expect(b.locator('#chat-unread')).toBeHidden();
 
   // Leertaste und M im Eingabefeld sind Text, kein Push-to-Talk und kein Stumm.
@@ -35,9 +35,20 @@ test('Kurznachrichten: an alle, an eine Person per Klick auf die Karte, Zähler,
   await expect(a.locator('#mode-vad')).toHaveAttribute('aria-pressed', 'true');
   await a.fill('#chat-text', '');
 
-  // Klick auf Cems Namen: an Cem, privat.
+  // Nachrichten sind ein Tab: Bei offenen Nachrichten sind die Karten weg, kleine Avatare stehen oben.
+  await expect(a.locator('#peers')).toBeHidden();
+  await expect(a.locator('#chat-peers .mini')).toHaveCount(2);
+  await expect(a.locator('#chat-peers-text')).toContainText('2 im Raum');
+  await a.click('#chat-toggle');
+  await expect(a.locator('#chat-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(a.locator('#chat-list')).toBeHidden();
+
+  // Klick auf Cems Namen: Nachrichten gehen auf, an Cem, privat.
   await a.locator(`#peers li[data-peer="${await selfId(c)}"] .name`).click();
-  await expect(a.locator('#chat-to')).toHaveValue(await selfId(c));
+  await expect(a.locator('#chat-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(a.locator('#chat-to')).toHaveAttribute('data-to', await selfId(c));
+  await expect(a.locator('#chat-to')).toHaveClass(/\bchosen\b/);
+  await expect(a.locator('#chat-text')).toHaveAttribute('placeholder', 'Nachricht nur an Cem');
   await expect(a.locator('#chat-text')).toBeFocused();
   await a.keyboard.type('nur für Cem');
   await a.keyboard.press('Enter');
@@ -48,15 +59,33 @@ test('Kurznachrichten: an alle, an eine Person per Klick auf die Karte, Zähler,
   expect(await texts(b)).toEqual(['Hallo zusammen https://plaudr.room.ws/']);
   expect(await c.evaluate(() => window.plaudr!.cues().filter((x) => x === 'message'))).toEqual(['message', 'message']);
 
+  // Empfänger über das Menü: Bert wählt Anna, Escape schließt das Menü, „Alle im Raum“ setzt zurück.
+  await b.click('#chat-to');
+  const menu = b.locator('#chat-to-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('.chat-to-item')).toHaveText(['*Alle im Raum', 'AAnna', 'CCem']);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveText('*Alle im Raum');
+  await menu.locator(`[data-peer="${await selfId(a)}"]`).click();
+  await expect(menu).toBeHidden();
+  await expect(b.locator('#chat-to')).toHaveAttribute('aria-label', 'Empfänger: nur Anna');
+  await expect(b.locator('#chat-text')).toHaveAttribute('placeholder', 'Nachricht nur an Anna');
+  await b.click('#chat-to');
+  await b.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await b.click('#chat-to');
+  await menu.locator('.chat-to-item').first().click();
+  await expect(b.locator('#chat-to')).toHaveAttribute('data-to', '');
+  await expect(b.locator('#chat-to')).not.toHaveClass(/\bchosen\b/);
+
   // Cem geht: Empfänger springt auf Alle zurück.
   await c.click('#leave');
-  await expect.poll(() => a.locator('#chat-to').inputValue(), { timeout: 10_000 }).toBe('');
+  await expect(a.locator('#chat-to')).toHaveAttribute('data-to', '', { timeout: 10_000 });
 });
 
 test('Kurznachrichten: allein im Raum bekommt sie niemand', async ({ browser }) => {
   const a = await open(browser, roomHash('chatallein'));
   await join(a, 'Anna');
-  await a.locator('#chat summary').click();
+  await a.locator('#chat-toggle').click();
   await a.fill('#chat-text', 'hallo?');
   await a.press('#chat-text', 'Enter');
   await expect(a.locator('#chat-error')).toHaveText('Die Nachricht hat niemand bekommen.');
@@ -71,7 +100,7 @@ test('Kopieren erscheint beim Darüberfahren, auf Touch nach einem Tippen', asyn
   await join(a, 'Anna');
   await join(b, 'Bert');
   await expectMesh([a, b], 1);
-  await a.locator('#chat summary').click();
+  await a.locator('#chat-toggle').click();
   for (const t of ['eins', 'zwei']) {
     await a.fill('#chat-text', t);
     await a.press('#chat-text', 'Enter');
@@ -85,7 +114,7 @@ test('Kopieren erscheint beim Darüberfahren, auf Touch nach einem Tippen', asyn
   await a.locator('#chat-list .msg').first().hover();
   await expect.poll(() => opacity(a, 0)).toBe('1');
 
-  await b.locator('#chat summary').tap();
+  await b.locator('#chat-toggle').tap();
   await expect.poll(() => b.locator('#chat-list .msg').count()).toBe(2);
   await expect.poll(() => opacity(b, 1)).toBe('0');
   await b.locator('#chat-list .msg-text').nth(1).tap();

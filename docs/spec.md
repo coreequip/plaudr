@@ -242,7 +242,7 @@ Sonst führt Beitreten direkt ins Gespräch.
   LED-Pegel (eigene Sprachwahrscheinlichkeit, 32 LEDs, grün bis zur Schwelle, darüber gelb, Dreieck an der Schwelle,
   Spitzen-LED bleibt 1 s stehen und fällt dann) und
   „Schwelle 85 %“; bei Push-to-Talk ein großer Knopf: halten sendet bis zum Loslassen, kurz antippen (unter 300 ms) rastet ein bis zum nächsten Antippen (fürs Telefon); Moduswechsel, Leertaste loslassen oder Tab im Hintergrund lösen immer. Der Hinweis auf die Leertaste erscheint nur mit Maus und Tastatur; langes Drücken öffnet weder Textauswahl noch Kontextmenü.
-  Dazu Rauschunterdrückung und „Verlassen“.
+  Dazu Rauschunterdrückung und als Symbol-Knöpfe „Abwesend“ (Tasse) und „Verlassen“ (Hörer, rot).
 - Kann der Browser ohne Nutzergeste kein Audio starten (Auto-Beitritt, geöffneter
   Link), erscheint „Ton aktivieren“; der Klick startet Wiedergabe und Aufnahme.
 
@@ -422,10 +422,14 @@ Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
   der Text bleibt im Feld.
 - Flüchtig: kein Verlauf, nichts gespeichert, weg beim Verlassen. Wer später kommt, sieht
   frühere Nachrichten nicht (damit kein dauerhafter Textchat, siehe Nicht-Ziele).
-- Oberfläche: aufklappbare Leiste „Nachrichten“ unter den Teilnehmerkarten mit Eingabezeile;
-  Empfänger wählbar (Alle oder eine Person, auch per Klick auf Bild oder Namen einer Karte). Geht die
-  gewählte Person, springt die Auswahl auf Alle. „Kopieren“ je Nachricht, sichtbar beim Darüberfahren oder nach einem Tippen. Neue Nachricht: Zähler an der
-  zugeklappten Leiste und der Ton „Nachricht“.
+- Oberfläche: Nachrichten als Tab. Der Knopf rechts neben „Im Raum“ (Sprechblase) tauscht die
+  Teilnehmerkarten gegen die Nachrichten; oben stehen dann kleine Avatare mit Sprechring und
+  „Bert spricht · 2 im Raum“. Ungelesenes zählt ein roter Punkt am Knopf, dazu der Ton „Nachricht“.
+  Eingabe als Chat-Zeile: Text, Empfänger-Symbol (Person mit Plus), Senden. Das Symbol öffnet „Senden an“
+  (Alle im Raum oder eine Person); ist eine Person gewählt, wird es grün mit rotem Punkt und das Feld
+  sagt „Nachricht nur an …“. Ein Klick auf Bild oder Namen einer Karte öffnet die Nachrichten an diese
+  Person. Geht die gewählte Person, springt die Auswahl auf Alle. „Kopieren“ je Nachricht, sichtbar beim
+  Darüberfahren oder nach einem Tippen.
 - Links sind anklickbar: im Browser als neuer Tab (`noopener noreferrer`), in der App über
   `tauri-plugin-opener` im Standardbrowser. plaudr meldet sich dabei für kein Schema an; die Rechte erlauben
   nur http und https.

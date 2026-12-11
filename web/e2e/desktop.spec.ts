@@ -889,10 +889,10 @@ test('Desktop: Link in einer Kurznachricht öffnet der Standardbrowser, nicht di
   const web = await open(browser, h);
   await join(web, 'Bert');
   await expectMesh([page, web], 1);
-  await web.locator('#chat summary').click();
+  await web.locator('#chat-toggle').click();
   await web.fill('#chat-text', 'Schau mal: https://example.com/folien.');
   await web.press('#chat-text', 'Enter');
-  await page.locator('#chat summary').click();
+  await page.locator('#chat-toggle').click();
   const link = page.locator('#chat-list a');
   await expect(link).toHaveText('https://example.com/folien');
   await link.click();

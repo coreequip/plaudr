@@ -2,6 +2,8 @@
   --bg: #f6f5f2; --fg: #1d1d1b; --muted: #6b6a66; --card: #ffffff; --line: #dedcd6;
   --accent: #0f5c1a; --accent-fg: #ffffff; --warn: #8a5a00;
   --accent-soft: #dcebdd; --danger: #b3261e; --soft: #ebe9e3;
+  /* In beiden Themen gleich: gefüllter Auflegen-Knopf und Hinweis-Punkte (Ungelesen, gewählter Empfänger). */
+  --danger-solid: #b3261e; --alert: #e5484d;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -237,16 +239,30 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
   position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px;
   background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--fg); font-weight: 600;
 }
-.foot-row #afk { height: 44px; padding: 0 14px; }
+/* Abwesend und Verlassen als Symbol-Knöpfe, damit sie auch im schmalen Fenster neben der Rauschunterdrückung passen. */
+.foot-row .foot-icon { width: 44px; height: 44px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; }
+.foot-row .foot-icon.leave { background: var(--danger-solid); border-color: var(--danger-solid); color: #ffffff; }
 .afk-banner { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--fg); font-size: 0.875rem; }
 .afk-banner span { flex: 1; min-width: 0; }
 .afk-banner button { height: 40px; padding: 0 14px; flex: none; }
 #peers li.afk { opacity: 0.6; }
-.chat { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 12px; }
-.chat summary { cursor: pointer; font-weight: 600; font-size: 0.875rem; display: flex; align-items: center; gap: 8px; }
-.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--accent-fg); font-size: 0.75rem; display: inline-grid; place-items: center; }
-#chat-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; }
-#chat-empty { margin-top: 8px; }
+/* Nachrichten als Tab (Spec §14.4): Der Knopf neben „Im Raum“ tauscht Teilnehmerkarten gegen Nachrichten. */
+.peers-head { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.peers-head .section-label { flex: 1; }
+.chat-peers { display: none; flex: 1; min-width: 0; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
+.chat-peers .minis { display: flex; gap: 6px; flex: none; }
+#chat-peers-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 2px; }
+.avatar.mini { width: 28px; height: 28px; border-radius: 50%; background: var(--soft); color: var(--fg); display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex: none; transition: box-shadow 0.4s, background-color 0.4s, color 0.4s; }
+.chat-peers .mini.speaking { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 2px var(--accent); transition-duration: 0.08s; }
+.chat-toggle { position: relative; width: 40px; height: 40px; border-radius: 10px; }
+.chat-toggle[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alert); color: #ffffff; font-size: 0.6875rem; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.call-body.chat-open #peers, .call-body.chat-open #alone, .call-body.chat-open #peer-count, .call-body.chat-open > .grow { display: none !important; }
+.call-body.chat-open .chat-peers { display: flex; }
+.chat { display: none; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
+.call-body.chat-open .chat { display: flex; }
+#chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 8rem; max-height: 55vh; overflow-y: auto; }
+#chat-empty { margin: 0; }
 .msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 0.75rem; color: var(--muted); }
 .msg-name { font-weight: 600; color: var(--fg); }
 .msg.mine .msg-name { color: var(--accent); }
@@ -259,10 +275,22 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 @media (hover: hover) { .msg:hover .msg-copy { opacity: 1; pointer-events: auto; } }
 .msg-text { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .msg-text a { color: var(--accent); }
-.chat-form { display: flex; gap: 6px; margin-top: 10px; }
-.chat-form select { flex: 0 1 8rem; min-width: 0; height: 40px; }
-.chat-form input { flex: 1; min-width: 0; height: 40px; }
-.chat-form button { height: 40px; padding: 0 14px; flex: none; }
+/* Chat-Zeile: Text, Empfänger, Senden; das Menü „Senden an“ öffnet darüber. */
+.chat-compose { position: relative; }
+.chat-form { display: flex; align-items: center; gap: 4px; height: 48px; padding: 4px 4px 4px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; }
+.chat-form:focus-within { border-color: var(--accent); }
+.chat-form input { flex: 1; min-width: 0; height: 38px; padding: 0; border: 0; background: transparent; outline: none; }
+.chat-round { position: relative; width: 38px; height: 38px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 19px; background: transparent; color: var(--fg); }
+.chat-round.send { background: var(--accent); color: var(--accent-fg); }
+#chat-to.chosen { background: var(--accent-soft); color: var(--accent); }
+.chat-to-dot { display: none; position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--alert); box-shadow: 0 0 0 2px var(--card); }
+#chat-to.chosen .chat-to-dot { display: block; }
+.chat-to-menu { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(240px, 100%); max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); z-index: 5; }
+.chat-to-menu .section-label { padding: 6px 8px 4px; }
+.chat-to-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.chat-to-item[aria-checked='true'] { background: var(--accent-soft); }
+.chat-to-item[aria-checked='true']::after { content: ''; margin-left: auto; width: 6px; height: 11px; border: solid var(--accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-2px, -2px); }
+.chat-to-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .probe-video { width: 100%; max-height: 40vh; background: #000; border-radius: 8px; margin-top: 8px; }
 .probe-result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--muted); }
 #peers li .avatar, #peers li .name { cursor: pointer; }

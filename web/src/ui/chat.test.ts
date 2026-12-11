@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { linkParts, msgTag } from './chat';
+import { linkParts, msgTag, recipientText } from './chat';
 
 describe('linkParts', () => {
   test('trennt Links vom Text, Satzzeichen am Ende gehören nicht dazu', () => {
@@ -23,5 +23,12 @@ describe('msgTag', () => {
     expect(msgTag({ mine: true, priv: true, toName: 'Bert' })).toBe('nur an Bert');
     expect(msgTag({ mine: true, priv: false, toName: null })).toBe('');
     expect(msgTag({ mine: false, priv: false, toName: null })).toBe('');
+  });
+});
+
+describe('recipientText', () => {
+  test('nennt im Knopf und im Feld, an wen die Nachricht geht', () => {
+    expect(recipientText(null)).toEqual({ button: 'Empfänger: alle', placeholder: 'Nachricht an alle' });
+    expect(recipientText('Cem')).toEqual({ button: 'Empfänger: nur Cem', placeholder: 'Nachricht nur an Cem' });
   });
 });

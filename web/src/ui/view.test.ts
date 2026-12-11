@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initial, peerStateText } from './view';
+import { chatPeersText, initial, peerStateText } from './view';
 
 describe('peerStateText', () => {
   it('Verbindungsprobleme stehen vor stumm geschaltet', () => {
@@ -20,5 +20,14 @@ describe('initial', () => {
   it('nimmt den ersten Buchstaben groß', () => {
     expect(initial(' anna')).toBe('A');
     expect(initial('')).toBe('?');
+  });
+});
+
+describe('chatPeersText', () => {
+  it('nennt Sprecher und Zahl der Teilnehmer', () => {
+    expect(chatPeersText([], 0)).toBe('Noch niemand da');
+    expect(chatPeersText([], 2)).toBe('2 im Raum');
+    expect(chatPeersText(['Bert'], 2)).toBe('Bert spricht · 2 im Raum');
+    expect(chatPeersText(['Bert', 'Cem'], 3)).toBe('Bert, Cem sprechen · 3 im Raum');
   });
 });

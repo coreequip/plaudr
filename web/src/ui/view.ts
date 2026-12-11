@@ -158,6 +158,46 @@ export function renderPeers(peers: PeerView[]): void {
   if (!same) list.replaceChildren(...cards);
   $('peer-count').textContent = `IM RAUM (${peers.length})`;
   $('alone').hidden = peers.length > 0;
+  renderMinis(peers);
+}
+
+/** Kopfzeile bei offenen Nachrichten: wer spricht, wie viele im Raum. */
+export function chatPeersText(speaking: string[], count: number): string {
+  if (count === 0) return 'Noch niemand da';
+  const room = `${count} im Raum`;
+  if (speaking.length === 0) return room;
+  return `${speaking.join(', ')} ${speaking.length === 1 ? 'spricht' : 'sprechen'} · ${room}`;
+}
+
+/** Kleine Avatare über den Nachrichten; den Sprechring setzt markSpeaking. */
+function renderMinis(peers: PeerView[]): void {
+  const box = document.querySelector('#chat-peers .minis');
+  if (!box) return;
+  box.replaceChildren(
+    ...peers.map((p) => {
+      const m = el('span', 'avatar mini', initial(p.name || 'Unbekannt'));
+      m.dataset.peer = p.peerId;
+      m.dataset.name = p.name || 'Unbekannt';
+      m.title = p.name || 'Unbekannt';
+      m.setAttribute('aria-hidden', 'true');
+      return m;
+    }),
+  );
+  updateMinis();
+}
+
+function updateMinis(): void {
+  const speaking: string[] = [];
+  const minis = [...document.querySelectorAll<HTMLElement>('#chat-peers .mini')];
+  for (const m of minis) {
+    const card = document.querySelector(`#peers li[data-peer="${CSS.escape(m.dataset.peer ?? '')}"]`);
+    const on = !!card?.classList.contains('speaking');
+    m.classList.toggle('speaking', on);
+    if (on) speaking.push(m.dataset.name ?? '');
+  }
+  const t = $('chat-peers-text');
+  const text = chatPeersText(speaking, minis.length);
+  if (t && t.textContent !== text) t.textContent = text;
 }
 
 const speakingHold = new SpeakingHold();
@@ -172,6 +212,7 @@ export function markSpeaking(levels: Record<string, number>, now = performance.n
     const text = stateText(li);
     if (state && state.textContent !== text) state.textContent = text;
   }
+  updateMinis();
 }
 
 /** Wiedergabe bewusst über <audio>, damit die Echounterdrückung des Browsers sie als Referenz hat. */

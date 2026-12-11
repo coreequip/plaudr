@@ -42,39 +42,113 @@ export interface Chat {
   received(from: PeerView | undefined, m: MsgBody): void;
   /** Teilnehmerliste geändert: Empfängerauswahl nachziehen. */
   peersChanged(peers: PeerView[]): void;
-  /** Leiste öffnen, an diese Person schreiben. */
+  /** Nachrichten öffnen, an diese Person schreiben. */
   writeTo(peerId: string): void;
 }
 
 const NOBODY = 'Die Nachricht hat niemand bekommen.';
 
-/** Kurznachrichten im Gespräch (Spec §14.4): flüchtig, an alle oder eine Person. */
+/** Beschriftung von Empfänger-Knopf und Eingabefeld: an alle oder nur an eine Person. */
+export function recipientText(name: string | null): { button: string; placeholder: string } {
+  return name === null
+    ? { button: 'Empfänger: alle', placeholder: 'Nachricht an alle' }
+    : { button: `Empfänger: nur ${name}`, placeholder: `Nachricht nur an ${name}` };
+}
+
+/** Schließt das Empfänger-Menü bei Klick daneben oder Escape; einmal je Seite, nicht je Gespräch. */
+let closeMenu: (() => void) | null = null;
+let menuGuard = false;
+function guardMenu(): void {
+  if (menuGuard) return;
+  menuGuard = true;
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target as Element | null;
+    if (!t?.closest('#chat-to-menu, #chat-to')) closeMenu?.();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMenu?.();
+  });
+}
+
+/** Kurznachrichten im Gespräch (Spec §14.4): flüchtig, an alle oder eine Person; ein Tab statt der Teilnehmerkarten. */
 export function initChat(o: ChatOptions): Chat {
-  const box = $<HTMLDetailsElement>('chat');
+  const body = $('chat').closest<HTMLElement>('.call-body')!;
+  const toggle = $('chat-toggle');
   const list = $('chat-list');
   const empty = $('chat-empty');
   const unread = $('chat-unread');
   const form = $<HTMLFormElement>('chat-form');
-  const to = $<HTMLSelectElement>('chat-to');
+  const to = $<HTMLButtonElement>('chat-to');
+  const menu = $('chat-to-menu');
   const input = $<HTMLInputElement>('chat-text');
   const error = $('chat-error');
   input.maxLength = MSG_MAX;
   list.replaceChildren();
   empty.hidden = false;
-  box.open = false;
   let count = 0;
   let peers: PeerView[] = [];
+  let target: string | null = null;
   const nameOf = (id: string) => peers.find((p) => p.peerId === id)?.name || 'Unbekannt';
+  const isOpen = () => body.classList.contains('chat-open');
 
   const showUnread = () => {
     unread.textContent = String(count);
     unread.hidden = count === 0;
+    toggle.setAttribute('aria-label', count ? `Nachrichten, ${count} ungelesen` : 'Nachrichten');
   };
-  box.ontoggle = () => {
-    if (!box.open) return;
-    count = 0;
+  const setOpen = (open: boolean) => {
+    body.classList.toggle('chat-open', open);
+    toggle.setAttribute('aria-pressed', String(open));
+    toggle.title = open ? 'Zurück zu den Teilnehmern' : 'Nachrichten';
+    if (open) count = 0;
     showUnread();
+    if (!open) closeMenu?.();
   };
+  const setTarget = (id: string | null) => {
+    target = id;
+    const t = recipientText(id === null ? null : nameOf(id));
+    to.dataset.to = id ?? '';
+    to.classList.toggle('chosen', id !== null);
+    to.setAttribute('aria-label', t.button);
+    to.title = t.button;
+    input.placeholder = t.placeholder;
+  };
+  const renderMenu = () => {
+    const label = el('span', 'section-label', 'SENDEN AN');
+    const items = [{ id: null as string | null, name: 'Alle im Raum', mark: '*' }, ...peers.map((p) => ({ id: p.peerId as string | null, name: p.name || 'Unbekannt', mark: '' }))];
+    menu.replaceChildren(
+      label,
+      ...items.map((it) => {
+        const b = el('button', 'chat-to-item');
+        b.type = 'button';
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', String(it.id === target));
+        if (it.id) b.dataset.peer = it.id;
+        b.append(el('span', 'avatar mini', it.mark || (it.name.trim()[0] ?? '?').toUpperCase()), el('span', 'chat-to-name', it.name));
+        b.onclick = () => {
+          setTarget(it.id);
+          closeMenu?.();
+          input.focus();
+        };
+        return b;
+      }),
+    );
+  };
+  closeMenu = () => {
+    menu.hidden = true;
+    to.setAttribute('aria-expanded', 'false');
+  };
+  guardMenu();
+  to.onclick = () => {
+    if (!menu.hidden) return closeMenu?.();
+    renderMenu();
+    menu.hidden = false;
+    to.setAttribute('aria-expanded', 'true');
+    menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  };
+  toggle.onclick = () => setOpen(!isOpen());
+  setOpen(false);
+  setTarget(null);
   const showError = (t: string | null) => {
     error.textContent = t ?? '';
     error.hidden = !t;
@@ -150,7 +224,6 @@ export function initChat(o: ChatOptions): Chat {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
-    const target = to.value || null;
     const got = o.send(text, target);
     if (got.length === 0) return showError(NOBODY);
     showError(null);
@@ -161,23 +234,28 @@ export function initChat(o: ChatOptions): Chat {
   return {
     received(from, m) {
       add(from?.name || 'Unbekannt', m.text, msgTag({ mine: false, priv: m.priv, toName: null }), false);
-      if (!box.open) {
+      if (!isOpen()) {
         count++;
         showUnread();
       }
     },
     peersChanged(next) {
       peers = next;
-      const chosen = to.value;
-      const opts = [new Option('Alle', ''), ...next.map((p) => new Option(p.name || 'Unbekannt', p.peerId))];
-      to.replaceChildren(...opts);
-      // Ist die gewählte Person gegangen, geht die nächste Nachricht an alle.
-      to.value = next.some((p) => p.peerId === chosen) ? chosen : '';
+      // Ist die gewählte Person gegangen, geht die nächste Nachricht an alle; ein neuer Name wird übernommen.
+      setTarget(target !== null && next.some((p) => p.peerId === target) ? target : null);
+      if (!menu.hidden) renderMenu();
     },
     writeTo(peerId) {
-      box.open = true;
-      if ([...to.options].some((x) => x.value === peerId)) to.value = peerId;
+      setOpen(true);
+      if (peers.some((p) => p.peerId === peerId)) setTarget(peerId);
       input.focus();
     },
   };
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
 }
