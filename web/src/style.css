@@ -117,12 +117,13 @@ button.pen { width: 36px; height: 36px; border: none; background: transparent; c
 .call-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; padding: 16px; }
 .section-label { font-size: 0.75rem; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; }
 #peers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-#peers li { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+#peers li { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; transition: border-color 0.4s, box-shadow 0.4s; }
 /* Die Klasse muted markiert hier den Zustand, nicht den allgemeinen grauen Kleintext. */
 #peers li.muted { color: var(--fg); font-size: inherit; }
-#peers li.speaking { border: 2px solid var(--accent); padding: 11px; }
-#peers .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--soft); color: var(--fg); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
-#peers li.speaking .avatar { background: var(--accent-soft); color: var(--accent); }
+/* Rahmen per Schatten verdickt statt per Randbreite: Die Karte zuckt beim Umschalten nicht. An geht schnell, aus fadet. */
+#peers li.speaking { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); transition-duration: 0.08s; }
+#peers .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--soft); color: var(--fg); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; transition: background-color 0.4s, color 0.4s; }
+#peers li.speaking .avatar { background: var(--accent-soft); color: var(--accent); transition-duration: 0.08s; }
 #peers .peer-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 #peers .name { font-weight: 600; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #peers .state { font-size: 0.75rem; color: var(--muted); }

@@ -237,7 +237,7 @@ Sonst führt Beitreten direkt ins Gespräch.
 - Kopfzeile: „‹“ (verlässt das Gespräch, zurück zu den Räumen), Raumname mit Stift
   zum Umbenennen, Knopf „Link kopieren“ nur als Icon (Tooltip), Einstellungen.
 - Teilnehmerkarten: Initiale, Name, Zustand („verbindet …“, „verbunden“,
-  „stumm geschaltet“, „spricht“), Lautstärkeregler; grüner Rahmen beim Sprechen.
+  „stumm geschaltet“, „spricht“), Lautstärkeregler; grüner Rahmen beim Sprechen (0,7 s Nachlauf gegen Flackern in Sprechpausen, blendet weich aus).
 - Unten: Modus-Umschalter **Automatisch · Push-to-Talk · Stumm**. Bei Automatisch ein
   LED-Pegel (eigene Sprachwahrscheinlichkeit, 32 LEDs, grün bis zur Schwelle, darüber gelb, Dreieck an der Schwelle,
   Spitzen-LED bleibt 1 s stehen und fällt dann) und

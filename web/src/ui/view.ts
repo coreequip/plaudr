@@ -1,5 +1,6 @@
 import type { PeerView } from '../mesh/mesh';
 import { fingerprintWords } from '../crypto/words';
+import { SpeakingHold } from './speaking';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -8,7 +9,6 @@ const STATE_LABEL: Record<RTCPeerConnectionState, string> = {
   disconnected: 'unterbrochen', failed: 'fehlgeschlagen', closed: 'getrennt',
 };
 const VOLUMES_KEY = 'plaudr.volumes';
-const SPEAKING_LEVEL = 0.01;
 
 export type Screen = 'start' | 'lobby' | 'call' | 'settings';
 
@@ -160,10 +160,13 @@ export function renderPeers(peers: PeerView[]): void {
   $('alone').hidden = peers.length > 0;
 }
 
-/** Markiert Teilnehmer, deren empfangener Pegel gerade über der Sprechschwelle liegt; Stumme sprechen nie. */
-export function markSpeaking(levels: Record<string, number>): void {
+const speakingHold = new SpeakingHold();
+
+/** Markiert Teilnehmer, deren empfangener Pegel über der Sprechschwelle liegt, mit Nachlauf; Stumme sprechen nie. */
+export function markSpeaking(levels: Record<string, number>, now = performance.now()): void {
+  const speaking = speakingHold.update(levels, now);
   for (const li of document.querySelectorAll<HTMLLIElement>('#peers li')) {
-    const on = !li.classList.contains('muted') && (levels[li.dataset.peer ?? ''] ?? 0) > SPEAKING_LEVEL;
+    const on = !li.classList.contains('muted') && speaking.has(li.dataset.peer ?? '');
     li.classList.toggle('speaking', on);
     const state = li.querySelector('.state');
     const text = stateText(li);
