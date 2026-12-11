@@ -6,6 +6,7 @@ import { disable as disableAutostart, enable as enableAutostart, isEnabled as au
 import { getCurrent as currentLinks, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { openUrl as openInBrowser } from '@tauri-apps/plugin-opener';
 import { register, unregister } from '@tauri-apps/plugin-global-shortcut';
 import { exit, relaunch } from '@tauri-apps/plugin-process';
 import { check as checkUpdate } from '@tauri-apps/plugin-updater';
@@ -280,6 +281,10 @@ export function desktopPlatform(actions: AppActions): Platform {
     muteShortcut,
     autostart,
     linkReady,
+    async openUrl(url) {
+      // Die Rechte erlauben ohnehin nur http und https; hier fällt alles andere schon vor dem Aufruf weg.
+      if (/^https?:\/\//i.test(url)) await openInBrowser(url);
+    },
     async saveText(fileName, text) {
       const path = await saveDialog({ defaultPath: fileName, filters: [{ name: BACKUP_FILTER, extensions: ['plaudr-key'] }] });
       if (!path) return false;

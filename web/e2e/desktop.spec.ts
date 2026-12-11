@@ -227,6 +227,9 @@ function fakeTauri(opts?: { startLinks?: string[]; update?: string; hangDownload
           app.calls.push('fs|read_text_file');
           return Array.from(new TextEncoder().encode(text));
         }
+        case 'plugin:opener|open_url':
+          app.calls.push(`opener|open_url ${args.url as string}`);
+          return null;
         case 'plugin:process|exit':
           app.exitCode = args.code as number;
           app.wsClosedAtExit ??= app.wsClosed;
@@ -874,4 +877,27 @@ test('Desktop: während der Update-Installation führt ein Link in keinen Raum',
   // Auch „Öffnen“ für einen Einladungslink auf dem Startbildschirm nimmt keinen Klick an.
   await expect(page.locator('#paste-open').click({ timeout: 500 })).rejects.toThrow();
   expect(await page.evaluate(() => window.fakeApp!.calls)).not.toContain('restart');
+});
+
+test('Desktop: Link in einer Kurznachricht öffnet der Standardbrowser, nicht die App', async ({ browser }) => {
+  const h = roomHash('desktoplink');
+  const ctx = await newContext(browser);
+  const page = await ctx.newPage();
+  await page.addInitScript(fakeTauri);
+  await page.goto('/' + h);
+  await join(page, 'Anna');
+  const web = await open(browser, h);
+  await join(web, 'Bert');
+  await expectMesh([page, web], 1);
+  await web.locator('#chat summary').click();
+  await web.fill('#chat-text', 'Schau mal: https://example.com/folien.');
+  await web.press('#chat-text', 'Enter');
+  await page.locator('#chat summary').click();
+  const link = page.locator('#chat-list a');
+  await expect(link).toHaveText('https://example.com/folien');
+  await link.click();
+  await expect.poll(() => page.evaluate(() => window.fakeApp!.calls)).toContain('opener|open_url https://example.com/folien');
+  // Kein neues Fenster in der App, und die Seite selbst bleibt im Gespräch.
+  expect(ctx.pages()).toHaveLength(1);
+  await expect(page.locator('#call')).toBeVisible();
 });

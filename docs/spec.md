@@ -364,8 +364,6 @@ Direkt nach dem MVP. Nur zwischen gerade verbundenen Teilnehmern, über WebRTC.
 
 ## 13. Offene Punkte
 
-- **Links aus Kurznachrichten in der App öffnen:** braucht `tauri-plugin-opener` (Rust-Abhängigkeit,
-  Rechte nur für http/https); bis dahin „Kopieren“.
 - **Windows-Code-Signing:** ohne Zertifikat SmartScreen-Warnung; für den kleinen Kreis
   vorerst hingenommen.
 
@@ -426,10 +424,11 @@ Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
   frühere Nachrichten nicht (damit kein dauerhafter Textchat, siehe Nicht-Ziele).
 - Oberfläche: aufklappbare Leiste „Nachrichten“ unter den Teilnehmerkarten mit Eingabezeile;
   Empfänger wählbar (Alle oder eine Person, auch per Klick auf Bild oder Namen einer Karte). Geht die
-  gewählte Person, springt die Auswahl auf Alle. „Kopieren“ je Nachricht. Neue Nachricht: Zähler an der
+  gewählte Person, springt die Auswahl auf Alle. „Kopieren“ je Nachricht, sichtbar beim Darüberfahren oder nach einem Tippen. Neue Nachricht: Zähler an der
   zugeklappten Leiste und der Ton „Nachricht“.
-- Links sind im Browser anklickbar (neuer Tab, `noopener noreferrer`). In der App bleiben sie Text,
-  weil sie keinen Opener hat (offen in Abschnitt 13).
+- Links sind anklickbar: im Browser als neuer Tab (`noopener noreferrer`), in der App über
+  `tauri-plugin-opener` im Standardbrowser. plaudr meldet sich dabei für kein Schema an; die Rechte erlauben
+  nur http und https.
 - Länge begrenzt (Vorschlag 2000 Zeichen); längeres geht über Dateitransfer (P2).
 
 ### 14.5 Bildschirmfreigabe aus roomshare · groß (P3)

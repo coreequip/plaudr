@@ -34,8 +34,8 @@ export function msgTag(m: { mine: boolean; priv: boolean; toName: string | null 
 export interface ChatOptions {
   /** Sendet an alle (null) oder einen; liefert, wer sie bekommen hat. */
   send(text: string, to: string | null): string[];
-  /** Links anklickbar (Browser); in der App ohne Opener nur Text mit „Kopieren“. */
-  clickableLinks: boolean;
+  /** In der App: öffnet einen Link im Standardbrowser. Ohne (Browser) öffnet der Link einen neuen Tab. */
+  openLink?: (url: string) => void;
 }
 
 export interface Chat {
@@ -115,8 +115,8 @@ export function initChat(o: ChatOptions): Chat {
     const body = document.createElement('p');
     body.className = 'msg-text';
     for (const part of linkParts(text)) {
-      if ('text' in part || !o.clickableLinks) {
-        body.append('text' in part ? part.text : part.url);
+      if ('text' in part) {
+        body.append(part.text);
         continue;
       }
       const a = document.createElement('a');
@@ -124,6 +124,13 @@ export function initChat(o: ChatOptions): Chat {
       a.textContent = part.url;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
+      const open = o.openLink;
+      if (open) {
+        a.onclick = (e) => {
+          e.preventDefault();
+          open(part.url);
+        };
+      }
       body.append(a);
     }
     li.append(head, body);

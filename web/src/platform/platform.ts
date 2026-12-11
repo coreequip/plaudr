@@ -65,6 +65,8 @@ export interface Platform {
    * Auto-Beitritt in den letzten Raum gilt.
    */
   readonly linkReady?: Promise<void>;
+  /** Nur im Desktop-Client: öffnet eine http(s)-Adresse im Standardbrowser. */
+  openUrl?(url: string): Promise<void>;
 }
 
 /** Bezeichnung der wirksamen globalen Taste für den Hinweis am PTT-Knopf; null ohne (oder ohne wirksame) Taste. */

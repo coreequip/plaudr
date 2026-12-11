@@ -284,7 +284,7 @@ async function join(secret: string): Promise<void> {
   const drone = new RoomWS(ROOMWS_CHANNEL, { url: ROOMWS_URL });
   const selfId = me.peerId;
   const signaling = new Signaling({ drone, roomId, roomKey, identity: me });
-  const chat = initChat({ send: (text, to) => mesh.sendMsg(text, to), clickableLinks: !isDesktop() });
+  const chat = initChat({ send: (text, to) => mesh.sendMsg(text, to), openLink: isDesktop() ? (url) => void platformReady.then((p) => p.openUrl?.(url)) : undefined });
   view.onPeerClick((id) => chat.writeTo(id));
   const mesh = new Mesh({
     signaling, selfId, selfPub: me.pub, name, localStream, iceServers,

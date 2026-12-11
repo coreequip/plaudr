@@ -72,6 +72,8 @@ pub fn run() {
         // WebView nur die Datei, die im Dialog gewählt wurde (der Dialog gibt genau sie frei).
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // Links aus Kurznachrichten öffnet der Standardbrowser; welche Adressen erlaubt sind, regelt capabilities/default.json.
+        .plugin(tauri_plugin_opener::init())
         // Globale Push-to-Talk-Taste; belegt und abgemeldet wird sie vom Web-Code (platform/desktop.ts).
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         // Updates: geprüft und installiert wird aus der WebView (platform/updater.ts), nie im Gespräch.
