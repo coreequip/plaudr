@@ -2,6 +2,7 @@ import type { CaptureActivity } from '../audio/messages';
 import type { AudioSettings } from '../audio/settings';
 import type { PeerView } from '../mesh/mesh';
 import type { PeerStats } from '../mesh/stats';
+import { initScreenProbe } from './screen-probe';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const COLUMNS: (keyof PeerStats)[] = ['rttMs', 'jitterMs', 'jitterBufferMs', 'lossPct', 'candidateType', 'estimateMs'];
@@ -101,6 +102,7 @@ export function initDebug(o: DebugOptions): () => void {
     $('debug-output').textContent = outputText(devices);
     $('debug-vad').textContent = `Eigene Sprachwahrscheinlichkeit: ${fmt.format(o.activity().vad)}`;
   };
+  initScreenProbe();
   panel.ontoggle = () => void update();
   const timer = setInterval(() => void update(), 1000);
   return () => clearInterval(timer);

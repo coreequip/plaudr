@@ -263,4 +263,6 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 .chat-form select { flex: 0 1 8rem; min-width: 0; height: 40px; }
 .chat-form input { flex: 1; min-width: 0; height: 40px; }
 .chat-form button { height: 40px; padding: 0 14px; flex: none; }
+.probe-video { width: 100%; max-height: 40vh; background: #000; border-radius: 8px; margin-top: 8px; }
+.probe-result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--muted); }
 #peers li .avatar, #peers li .name { cursor: pointer; }
