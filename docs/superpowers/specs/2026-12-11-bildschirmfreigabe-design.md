@@ -113,11 +113,11 @@ würde dort den Ton des Teilenden verdrängen. Deshalb gilt:
   - Endet die gewählte Freigabe, wird die jüngste verbleibende groß.
 - **Eigene Vorschau:** Die eigene Freigabe steht als Chip „Du“ in der Reihe und kann groß gewählt werden. Teilt nur man selbst, zeigt die Bühne das eigene Bild mit „Du teilst“.
 - **Einstellungen:** Eine neue Karte „BILDSCHIRMFREIGABE“ mit „Scharfer Text“ und „Spiele“, gebaut wie die Töne-Auswahl. Gespeichert wird in den UI-Prefs, Standard ist Text.
-- **Teilnehmerkarten:** Wer teilt, hat in der Statuszeile den Zusatz „teilt Bildschirm“. Er steht hinter „spricht“ und „verbunden“ und vor „stumm“, die genaue Reihenfolge entscheidet der Builder.
+- **Teilnehmerkarten:** Wer teilt, hat in der Statuszeile den Zusatz „teilt Bildschirm“. Er steht als „· teilt Bildschirm“ hinter „spricht“, „verbunden“ und „stumm geschaltet“, nicht bei „abwesend“ oder Verbindungsproblemen.
 
 ### Breite Fenster (Nachtrag 2026-12-15, Mock vom Nutzer abgenommen)
 
-Bisher ist die Gesprächsansicht eine schmale Spalte, links und rechts bleibt auf großen Bildschirmen alles leer. Die Breite richtet sich künftig nach der Fensterbreite (Container-Query auf die Gesprächsansicht):
+Bisher ist die Gesprächsansicht eine schmale Spalte, links und rechts bleibt auf großen Bildschirmen alles leer. Die Breite richtet sich nach der Fensterbreite (`@media`, dieselbe Grenze wie `matchMedia` im Chat):
 
 - **Unter 760 px:** wie heute eine Spalte; Nachrichten als Tab, Bühne oben über „Im Raum“.
 - **Ab 760 px:** zwei Spalten, höchstens 1120 px breit und mittig. Links Teilnehmer (320 bis 400 px) und darunter die Bedienleiste, rechts die Nachrichten über die volle Höhe. Der Nachrichten-Knopf und der Zähler entfallen, die Nachrichten sind immer zu sehen und gelten als gelesen.
