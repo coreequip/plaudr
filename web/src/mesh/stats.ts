@@ -6,6 +6,8 @@ export interface PeerStats {
   candidateType: string | null;
   /** Grobe Mund-zu-Ohr-Schätzung: Frame + ptime + halbe RTT + Jitterpuffer + Wiedergabe. */
   estimateMs: number | null;
+  /** Bildschirmspur in Worten, z. B. „↑ 1920×1080 15 fps AV1“; „–“ ohne. */
+  screen: string;
 }
 
 type Stat = Record<string, any>;
@@ -15,6 +17,20 @@ const PTIME_MS = 20;
 const PLAYOUT_MS = 10;
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/** Gesendete (↑) und empfangene (↓) Bildschirmspur: Auflösung, Bildrate und Codec. */
+export function videoText(report: Iterable<[string, Stat]> | Map<string, Stat>): string {
+  const all = new Map<string, Stat>(report as Iterable<[string, Stat]>);
+  const side = (type: string, arrow: string): string | null => {
+    const s = [...all.values()].find((v) => v.type === type && v.kind === 'video' && num(v.frameWidth));
+    if (!s) return null;
+    const fps = num(s.framesPerSecond);
+    const mime = all.get(s.codecId)?.mimeType;
+    const codec = typeof mime === 'string' ? mime.replace(/^video\//, '') : null;
+    return [`${arrow} ${s.frameWidth}×${s.frameHeight}`, fps === null ? null : `${Math.round(fps)} fps`, codec].filter(Boolean).join(' ');
+  };
+  return [side('outbound-rtp', '↑'), side('inbound-rtp', '↓')].filter(Boolean).join(' · ') || '–';
+}
 
 /** Fasst einen getStats-Report einer PeerConnection für das Debug-Panel zusammen (Spec §6, Messwerte). */
 export function summarizeStats(report: Iterable<[string, Stat]> | Map<string, Stat>): PeerStats {
@@ -42,5 +58,6 @@ export function summarizeStats(report: Iterable<[string, Stat]> | Map<string, St
     lossPct,
     candidateType: typeof local?.candidateType === 'string' ? local.candidateType : null,
     estimateMs: rttMs !== null && jitterBufferMs !== null ? round1(FRAME_MS + PTIME_MS + rttMs / 2 + jitterBufferMs + PLAYOUT_MS) : null,
+    screen: videoText(all),
   };
 }

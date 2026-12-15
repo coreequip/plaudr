@@ -125,7 +125,7 @@
             <div class="table-wrap">
               <table id="debug-table">
                 <thead>
-                  <tr><th>Name</th><th>RTT</th><th>Jitter</th><th>Puffer</th><th>Verlust</th><th>Weg</th><th>Mund-zu-Ohr (Schätzung)</th><th>Wiedergabe</th></tr>
+                  <tr><th>Name</th><th>RTT</th><th>Jitter</th><th>Puffer</th><th>Verlust</th><th>Weg</th><th>Mund-zu-Ohr (Schätzung)</th><th>Bildschirm</th><th>Wiedergabe</th></tr>
                 </thead>
                 <tbody></tbody>
               </table>
@@ -133,14 +133,6 @@
             <label class="check"><input id="debug-preroll" type="checkbox" /> Vorlauf 200 ms</label>
             <p id="debug-output" class="muted"></p>
             <p id="debug-vad" class="muted"></p>
-            <p class="section-label">BILDSCHIRMFREIGABE (PROBE)</p>
-            <div class="row">
-              <button id="debug-screen" type="button">Bildschirmfreigabe testen</button>
-              <button id="debug-screen-stop" type="button" hidden>Beenden</button>
-              <button id="debug-screen-pip" type="button" hidden>Bild-im-Bild</button>
-            </div>
-            <video id="debug-screen-video" class="probe-video" muted playsinline hidden></video>
-            <pre id="debug-screen-result" class="probe-result"></pre>
           </details>
         </div>
         <section id="chat" class="chat" aria-label="Nachrichten">

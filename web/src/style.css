@@ -348,8 +348,6 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 .chat-to-item[aria-checked='true'] { background: var(--accent-soft); }
 .chat-to-item[aria-checked='true']::after { content: ''; margin-left: auto; width: 6px; height: 11px; border: solid var(--accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-2px, -2px); }
 .chat-to-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.probe-video { width: 100%; max-height: 40vh; background: #000; border-radius: 8px; margin-top: 8px; }
-.probe-result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--muted); }
 #peers li .avatar, #peers li .name { cursor: pointer; }
 /* Bildschirm teilen: Menü über der Fußzeile, gebaut wie „Senden an“; beim Teilen ist der Knopf grün gefüllt. */
 .foot-row { position: relative; }
