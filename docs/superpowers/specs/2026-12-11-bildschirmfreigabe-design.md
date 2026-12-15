@@ -8,7 +8,7 @@ In einem plaudr-Gespräch soll jeder bei Bedarf seinen Bildschirm zeigen können
 Geteilt wird selten, meist wird nur gesprochen. Deshalb gilt:
 
 - Gespräche, in denen niemand teilt, laufen technisch genau wie heute. Der Verbindungsaufbau, an dem der Ton hängt, ändert sich nicht.
-- Die Bedienung bleibt in der schmalen Spalte. Das geteilte Bild erscheint oben, die Ansicht wird nicht breiter.
+- Auf schmalen Fenstern bleibt die Bedienung in einer Spalte, das geteilte Bild erscheint oben. Auf breiten Fenstern nutzt die Ansicht den Platz, aber begrenzt (Abschnitt „Breite Fenster“, Nachtrag vom 2026-12-15).
 
 ## Ziele
 
@@ -28,7 +28,8 @@ Geteilt wird selten, meist wird nur gesprochen. Deshalb gilt:
 
 - Ton aus der Freigabe (Spiel- oder Tabton). Er ist vorerst nicht vorgesehen, Begründung unter „Offen“.
 - Aufzeichnen, Fernsteuern, Malen auf dem Bild, Bildschirmfotos (roomshare hat einiges davon, plaudr nicht).
-- Breitere Ansicht oder ein eigenes Fenster neben Bild-im-Bild.
+- Ein eigenes Fenster neben Bild-im-Bild.
+- Ansicht über die volle Breite eines Ultrawide-Bildschirms.
 - Simulcast oder serverseitige Verteilung. Es bleibt beim Mesh.
 
 ## Was nicht passieren darf
@@ -114,6 +115,17 @@ würde dort den Ton des Teilenden verdrängen. Deshalb gilt:
 - **Einstellungen:** Eine neue Karte „BILDSCHIRMFREIGABE“ mit „Scharfer Text“ und „Spiele“, gebaut wie die Töne-Auswahl. Gespeichert wird in den UI-Prefs, Standard ist Text.
 - **Teilnehmerkarten:** Wer teilt, hat in der Statuszeile den Zusatz „teilt Bildschirm“. Er steht hinter „spricht“ und „verbunden“ und vor „stumm“, die genaue Reihenfolge entscheidet der Builder.
 
+### Breite Fenster (Nachtrag 2026-12-15, Mock vom Nutzer abgenommen)
+
+Bisher ist die Gesprächsansicht eine schmale Spalte, links und rechts bleibt auf großen Bildschirmen alles leer. Die Breite richtet sich künftig nach der Fensterbreite (Container-Query auf die Gesprächsansicht):
+
+- **Unter 760 px:** wie heute eine Spalte; Nachrichten als Tab, Bühne oben über „Im Raum“.
+- **Ab 760 px:** zwei Spalten, höchstens 1120 px breit und mittig. Links Teilnehmer (320 bis 400 px) und darunter die Bedienleiste, rechts die Nachrichten über die volle Höhe. Der Nachrichten-Knopf und der Zähler entfallen, die Nachrichten sind immer zu sehen und gelten als gelesen.
+  - **Mit Freigabe:** Die Bühne steht rechts über den Nachrichten, höchstens 42 % der Höhe. Die Teilnehmer behalten links die volle Höhe.
+- **Ab 1400 px mit Freigabe:** drei Spalten, höchstens 2200 px breit und mittig: Teilnehmer und Bedienleiste (300 bis 360 px), Bühne in der Mitte, Nachrichten rechts (340 bis 420 px). Nur die Bühne wächst; das Bild ist durch die Höhe begrenzt.
+
+Der Kopf mit Raumname, Link und Einstellungen läuft über die ganze Breite des Inhalts.
+
 ### Diagnose
 
 - Die Probe im Debug-Panel entfällt, sobald die Funktion läuft.
@@ -139,6 +151,7 @@ würde dort den Ton des Teilenden verdrängen. Deshalb gilt:
   - A teilt, B und C sehen ein Bild mit `videoWidth > 0` und den Namen, A sieht die Vorschau.
   - A stoppt per Knopf, das Bild verschwindet überall.
   - Wer während einer Freigabe beitritt, sieht sie.
+  - Breites Fenster: Teilnehmer und Nachrichten nebeneinander, Bühne bei 900 px rechts, ab 1400 px in der Mitte; schmal bleibt der Tab.
   - Zwei teilen gleichzeitig, Umschalten per Chip.
   - „Abwesend“ beendet die Freigabe.
   - Die Voreinstellung „Spiele“ aus den Einstellungen ist im Menü vorausgewählt.
