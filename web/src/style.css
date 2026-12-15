@@ -24,6 +24,8 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
 main { max-width: 32rem; margin: 0 auto; }
+/* Im Gespräch bestimmt die Gesprächsansicht ihre Breite selbst (breite Fenster, Spec §7). */
+main:has(> #call:not([hidden])) { max-width: none; }
 h1 { margin: 0; font-size: 1.25rem; }
 .warn { color: var(--warn); font-size: 0.85rem; margin: 0 0 24px; }
 section.screen { display: flex; flex-direction: column; gap: 12px; min-height: 100dvh; padding: 20px 16px 16px; }
@@ -110,7 +112,18 @@ section.lobby { gap: 20px; padding: 24px 20px 20px; }
 #restore summary::-webkit-details-marker { display: none; }
 
 /* Gespräch */
-section.call { padding: 0; gap: 0; }
+section.call {
+  display: grid; gap: 0; padding: 0; height: 100dvh; min-height: 0; margin: 0 auto; max-width: 32rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'head' 'stage' 'body' 'chat' 'foot';
+}
+.call-head { grid-area: head; }
+#stage { grid-area: stage; }
+.call-foot { grid-area: foot; }
+.call-body { grid-area: body; min-height: 0; overflow-y: auto; }
+#chat { grid-area: chat; padding: 0 16px 16px; }
+#call.chat-open { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
 .call-head { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
 .call-title { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
 #room-title { font-size: 1.06rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -257,12 +270,29 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 .chat-toggle { position: relative; width: 40px; height: 40px; border-radius: 10px; }
 .chat-toggle[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alert); color: #ffffff; font-size: 0.6875rem; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
-.call-body.chat-open #peers, .call-body.chat-open #alone, .call-body.chat-open #peer-count, .call-body.chat-open > .grow { display: none !important; }
-.call-body.chat-open .chat-peers { display: flex; }
-.chat { display: none; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
-.call-body.chat-open .chat { display: flex; }
-#chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 8rem; max-height: 55vh; overflow-y: auto; }
+.chat { display: none; flex-direction: column; gap: 8px; min-height: 0; }
+#chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 8rem; overflow-y: auto; }
+/* Schmal: Nachrichten als Tab statt der Teilnehmerkarten. */
+@media (max-width: 759.98px) {
+  #call.chat-open #peers, #call.chat-open #alone, #call.chat-open #peer-count, #call.chat-open .call-body > .grow, #call.chat-open #debug { display: none !important; }
+  #call.chat-open .chat-peers { display: flex; }
+  #call.chat-open .chat { display: flex; }
+}
+/* Ab 760 px: Teilnehmer und Bedienung links, Nachrichten rechts über die volle Höhe, höchstens 1120 px breit und mittig. */
+@media (min-width: 760px) {
+  section.call {
+    max-width: 1120px; border-inline: 1px solid var(--line);
+    grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'head head' 'stage stage' 'body chat' 'foot chat';
+  }
+  #call.chat-open { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .chat { display: flex; padding: 16px; border-left: 1px solid var(--line); }
+  #chat-toggle { display: none; }
+}
 #chat-empty { margin: 0; }
+/* Wie in einem Chat: Nachrichten stehen unten über der Eingabe, ältere wandern nach oben. */
+#chat-list > :first-child { margin-top: auto; }
 .msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 0.75rem; color: var(--muted); }
 .msg-name { font-weight: 600; color: var(--fg); }
 .msg.mine .msg-name { color: var(--accent); }

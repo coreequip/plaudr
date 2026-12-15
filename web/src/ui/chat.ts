@@ -72,7 +72,9 @@ function guardMenu(): void {
 
 /** Kurznachrichten im Gespräch (Spec §14.4): flüchtig, an alle oder eine Person; ein Tab statt der Teilnehmerkarten. */
 export function initChat(o: ChatOptions): Chat {
-  const body = $('chat').closest<HTMLElement>('.call-body')!;
+  const body = $('call');
+  // Ab 760 px stehen die Nachrichten neben den Teilnehmern (style.css) und gelten als gelesen.
+  const wide = matchMedia('(min-width: 760px)');
   const toggle = $('chat-toggle');
   const list = $('chat-list');
   const empty = $('chat-empty');
@@ -89,7 +91,7 @@ export function initChat(o: ChatOptions): Chat {
   let peers: PeerView[] = [];
   let target: string | null = null;
   const nameOf = (id: string) => peers.find((p) => p.peerId === id)?.name || 'Unbekannt';
-  const isOpen = () => body.classList.contains('chat-open');
+  const isOpen = () => wide.matches || body.classList.contains('chat-open');
 
   const showUnread = () => {
     unread.textContent = String(count);
@@ -146,7 +148,12 @@ export function initChat(o: ChatOptions): Chat {
     to.setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
   };
-  toggle.onclick = () => setOpen(!isOpen());
+  toggle.onclick = () => setOpen(!body.classList.contains('chat-open'));
+  wide.onchange = () => {
+    if (!isOpen()) return;
+    count = 0;
+    showUnread();
+  };
   setOpen(false);
   setTarget(null);
   const showError = (t: string | null) => {

@@ -3,6 +3,9 @@ import { closeContexts, expectMesh, join, newContext, open, openIn, roomHash } f
 
 test.afterEach(closeContexts);
 
+// Schmales Fenster: Nachrichten sind ein Tab (ab 760 px stehen sie neben den Teilnehmern, siehe unten).
+test.use({ viewport: { width: 480, height: 900 } });
+
 const selfId = (p: Page) => p.evaluate(() => window.plaudr!.selfId);
 const texts = (p: Page) => p.locator('#chat-list .msg-text').allTextContents();
 
@@ -122,4 +125,41 @@ test('Kopieren erscheint beim Darüberfahren, auf Touch nach einem Tippen', asyn
   await b.locator('#chat-list .msg-text').nth(0).tap();
   await expect.poll(() => opacity(b, 0)).toBe('1');
   await expect.poll(() => opacity(b, 1)).toBe('0');
+});
+
+test.describe('Breites Fenster', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('Teilnehmer und Nachrichten nebeneinander, schmal ein Tab', async ({ browser }) => {
+    const h = roomHash('chatbreit');
+    const [a, b] = [await open(browser, h), await open(browser, h)];
+    await join(a, 'Anna');
+    await join(b, 'Bert');
+    await expectMesh([a, b], 1);
+    const box = async (p: Page, sel: string) => (await p.locator(sel).boundingBox())!;
+
+    await expect(a.locator('#peers')).toBeVisible();
+    await expect(a.locator('#chat-list')).toBeVisible();
+    await expect(a.locator('#chat-toggle')).toBeHidden();
+    expect((await box(a, '#chat')).x).toBeGreaterThan((await box(a, '#peers')).x + (await box(a, '#peers')).width - 1);
+    expect((await box(a, '.call-head')).width).toBeLessThanOrEqual(1120);
+
+    // Sichtbare Nachrichten gelten als gelesen.
+    await b.fill('#chat-text', 'hallo breit');
+    await b.press('#chat-text', 'Enter');
+    await expect.poll(() => texts(a)).toEqual(['hallo breit']);
+    await expect(a.locator('#chat-unread')).toBeHidden();
+
+    // Schmal gezogen: wieder ein Tab.
+    await a.setViewportSize({ width: 500, height: 800 });
+    await expect(a.locator('#chat-toggle')).toBeVisible();
+    await expect(a.locator('#chat-list')).toBeHidden();
+    await expect(a.locator('#peers')).toBeVisible();
+
+    // Ultrabreit: höchstens 1120 px, mittig.
+    await a.setViewportSize({ width: 2560, height: 1440 });
+    const head = await box(a, '.call-head');
+    expect(head.width).toBeLessThanOrEqual(1120);
+    expect(Math.abs(head.x - (2560 - head.x - head.width))).toBeLessThanOrEqual(2);
+  });
 });
