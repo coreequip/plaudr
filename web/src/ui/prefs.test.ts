@@ -23,6 +23,11 @@ describe('Oberflächen-Einstellungen', () => {
     expect(loadPrefs(fake('{"sounds":"off"}')).sounds).toBe('off');
     expect(loadPrefs(fake('{"sounds":"laut"}')).sounds).toBe('glas');
   });
+  it('Bildschirmfreigabe: scharfer Text vorgewählt, Spiele bleibt, Unbekanntes wird Text', () => {
+    expect(DEFAULT_PREFS.screenMode).toBe('text');
+    expect(loadPrefs(fake('{"screenMode":"motion"}')).screenMode).toBe('motion');
+    expect(loadPrefs(fake('{"screenMode":"quatsch"}')).screenMode).toBe('text');
+  });
   it('liefert Standardwerte bei fremdem Inhalt', () => {
     expect(loadPrefs(fake('{"hue":"abc","theme":"blau","autoJoin":"ja"}'))).toEqual(DEFAULT_PREFS);
   });
@@ -38,8 +43,8 @@ describe('Oberflächen-Einstellungen', () => {
   });
   it('speichert und lädt einen Rundlauf', () => {
     const s = fake();
-    savePrefs({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz' }, s);
-    expect(loadPrefs(s)).toEqual({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz' });
+    savePrefs({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz', screenMode: 'motion' }, s);
+    expect(loadPrefs(s)).toEqual({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz', screenMode: 'motion' });
   });
   it('schluckt Fehler beim Speichern', () => {
     const wirft = { setItem: () => { throw new Error('voll'); } } as unknown as Storage;

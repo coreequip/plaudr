@@ -156,7 +156,7 @@ export class PeerLink implements PeerLinkLike {
   private sendState(): void {
     if (this.ctl.readyState !== 'open') return;
     try {
-      this.ctl.send(encodeCtl({ type: 'state', muted: this.localMuted, afk: this.localAfk }));
+      this.ctl.send(encodeCtl({ type: 'state', muted: this.localMuted, afk: this.localAfk, screen: false }));
     } catch (err) {
       console.warn('[plaudr] Kontrollkanal sendet nicht', err);
     }

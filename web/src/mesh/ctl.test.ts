@@ -2,13 +2,21 @@ import { describe, expect, test } from 'vitest';
 import { encodeCtl, parseCtl } from './ctl';
 
 describe('parseCtl', () => {
+  test('liest die Bildschirmfreigabe; fehlt sie oder ist sie kein true, teilt niemand', () => {
+    expect(parseCtl('{"type":"state","muted":false,"screen":true}')).toEqual({ type: 'state', muted: false, afk: false, screen: true });
+    expect(parseCtl('{"type":"state","muted":false,"screen":1}')).toMatchObject({ screen: false });
+  });
+  test('schickt screen nur, wenn wahr', () => {
+    expect(encodeCtl({ type: 'state', muted: false, afk: false, screen: false })).not.toContain('screen');
+    expect(encodeCtl({ type: 'state', muted: false, afk: false, screen: true })).toContain('"screen":true');
+  });
   test('liest eine gültige state-Nachricht', () => {
-    expect(parseCtl('{"type":"state","muted":true}')).toEqual({ type: 'state', muted: true, afk: false });
-    expect(parseCtl('{"type":"state","muted":false}')).toEqual({ type: 'state', muted: false, afk: false });
+    expect(parseCtl('{"type":"state","muted":true}')).toEqual({ type: 'state', muted: true, afk: false, screen: false });
+    expect(parseCtl('{"type":"state","muted":false}')).toEqual({ type: 'state', muted: false, afk: false, screen: false });
   });
   test('liest abwesend; fehlt es oder ist es kein Boolean, gilt anwesend', () => {
-    expect(parseCtl('{"type":"state","muted":true,"afk":true}')).toEqual({ type: 'state', muted: true, afk: true });
-    expect(parseCtl('{"type":"state","muted":true,"afk":"ja"}')).toEqual({ type: 'state', muted: true, afk: false });
+    expect(parseCtl('{"type":"state","muted":true,"afk":true}')).toEqual({ type: 'state', muted: true, afk: true, screen: false });
+    expect(parseCtl('{"type":"state","muted":true,"afk":"ja"}')).toEqual({ type: 'state', muted: true, afk: false, screen: false });
   });
   test.each([
     ['kein JSON', 'kein json'],
@@ -34,6 +42,6 @@ describe('parseCtl', () => {
     expect(parseCtl(encodeCtl({ type: 'msg', id: 'x2', text: 'ä'.repeat(2000), priv: true }))).toEqual({ type: 'msg', id: 'x2', text: 'ä'.repeat(2000), priv: true });
   });
   test('encodeCtl und parseCtl sind zueinander passend', () => {
-    expect(parseCtl(encodeCtl({ type: 'state', muted: true, afk: true }))).toEqual({ type: 'state', muted: true, afk: true });
+    expect(parseCtl(encodeCtl({ type: 'state', muted: true, afk: true, screen: false }))).toEqual({ type: 'state', muted: true, afk: true, screen: false });
   });
 });

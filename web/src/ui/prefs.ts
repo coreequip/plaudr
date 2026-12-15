@@ -1,4 +1,5 @@
 import { SOUND_STYLES, type SoundStyle } from '../audio/cues';
+import { SCREEN_MODES, type ScreenMode } from '../mesh/screen';
 
 export interface UiPrefs {
   theme: 'system' | 'light' | 'dark';
@@ -6,9 +7,11 @@ export interface UiPrefs {
   autoJoin: boolean;
   /** Klangfarbe der Signaltöne (Spec §14.3), off: keine. */
   sounds: SoundStyle;
+  /** Voreinstellung der Bildschirmfreigabe (Spec §14.5). */
+  screenMode: ScreenMode;
 }
 
-export const DEFAULT_PREFS: UiPrefs = { theme: 'system', hue: null, autoJoin: true, sounds: 'glas' };
+export const DEFAULT_PREFS: UiPrefs = { theme: 'system', hue: null, autoJoin: true, sounds: 'glas', screenMode: 'text' };
 
 const KEY = 'plaudr.ui';
 const THEMES: readonly UiPrefs['theme'][] = ['system', 'light', 'dark'];
@@ -35,6 +38,7 @@ export function loadPrefs(storage?: Storage): UiPrefs {
     hue: normalizeHue(raw.hue),
     autoJoin: typeof raw.autoJoin === 'boolean' ? raw.autoJoin : d.autoJoin,
     sounds: SOUND_STYLES.includes(raw.sounds as SoundStyle) ? (raw.sounds as SoundStyle) : d.sounds,
+    screenMode: SCREEN_MODES.includes(raw.screenMode as ScreenMode) ? (raw.screenMode as ScreenMode) : d.screenMode,
   };
 }
 
