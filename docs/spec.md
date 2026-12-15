@@ -237,12 +237,16 @@ Sonst führt Beitreten direkt ins Gespräch.
 - Kopfzeile: „‹“ (verlässt das Gespräch, zurück zu den Räumen), Raumname mit Stift
   zum Umbenennen, Knopf „Link kopieren“ nur als Icon (Tooltip), Einstellungen.
 - Teilnehmerkarten: Initiale, Name, Zustand („verbindet …“, „verbunden“,
-  „stumm geschaltet“, „spricht“), Lautstärkeregler; grüner Rahmen beim Sprechen (0,7 s Nachlauf gegen Flackern in Sprechpausen, blendet weich aus).
+  „stumm geschaltet“, „spricht“, dazu „· teilt Bildschirm“), Lautstärkeregler; grüner Rahmen beim Sprechen (0,7 s Nachlauf gegen Flackern in Sprechpausen, blendet weich aus).
 - Unten: Modus-Umschalter **Automatisch · Push-to-Talk · Stumm**. Bei Automatisch ein
   LED-Pegel (eigene Sprachwahrscheinlichkeit, 32 LEDs, grün bis zur Schwelle, darüber gelb, Dreieck an der Schwelle,
   Spitzen-LED bleibt 1 s stehen und fällt dann) und
   „Schwelle 85 %“; bei Push-to-Talk ein großer Knopf: halten sendet bis zum Loslassen, kurz antippen (unter 300 ms) rastet ein bis zum nächsten Antippen (fürs Telefon); Moduswechsel, Leertaste loslassen oder Tab im Hintergrund lösen immer. Der Hinweis auf die Leertaste erscheint nur mit Maus und Tastatur; langes Drücken öffnet weder Textauswahl noch Kontextmenü.
-  Dazu Rauschunterdrückung und als Symbol-Knöpfe „Abwesend“ (Tasse) und „Verlassen“ (Hörer, rot).
+  Dazu Rauschunterdrückung und als Symbol-Knöpfe „Bildschirm teilen“, „Abwesend“ (Tasse) und „Verlassen“ (Hörer, rot).
+- Breite: Unter 760 px eine Spalte, Nachrichten als Tab. Ab 760 px Teilnehmer und Bedienung links,
+  Nachrichten rechts über die volle Höhe (immer sichtbar, gelten als gelesen), zusammen höchstens 1120 px
+  breit und mittig. Bei einer Bildschirmfreigabe steht das Bild rechts über den Nachrichten; ab 1400 px
+  in der Mitte zwischen Teilnehmern und Nachrichten, zusammen höchstens 2200 px.
 - Kann der Browser ohne Nutzergeste kein Audio starten (Auto-Beitritt, geöffneter
   Link), erscheint „Ton aktivieren“; der Klick startet Wiedergabe und Aufnahme.
 
@@ -435,7 +439,19 @@ Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
   nur http und https.
 - Länge begrenzt (Vorschlag 2000 Zeichen); längeres geht über Dateitransfer (P2).
 
-### 14.5 Bildschirmfreigabe aus roomshare · groß (P3)
+### 14.5 Bildschirmfreigabe aus roomshare · groß (P3) · umgesetzt
+
+Entwurf und Entscheidungen: `docs/superpowers/specs/2026-12-11-bildschirmfreigabe-design.md`.
+
+- Knopf „Bildschirm teilen“ in der Fußzeile, Menü „Scharfer Text“ (Standard) oder „Spiele“; die
+  Voreinstellung steht in den Einstellungen. Ohne Ton. Abwesend und Verlassen beenden die Freigabe.
+- Videospur erst beim Teilen auf die bestehenden Verbindungen, nur an Teilnehmer, deren `hello`
+  `caps: ['screen']` meldet; ältere Versionen hören weiter und werden dem Teilenden genannt.
+- Bühne mit einem großen Bild, Chips zum Umschalten, Vollbild und Bild-im-Bild, wo verfügbar.
+- Debug-Panel: Spalte „Bildschirm“ mit Auflösung, Bildrate und Codec.
+- Offene Handproben: Windows-App (WebView2), Firefox als Sender und Empfänger, Vollbild in der Mac-App.
+
+Ursprüngliche Notiz:
 
 - Vorbild: roomshare (`share.room.ws`), die Schwester-App auf room_ws: Video ohne Ton, jeder
   kann jederzeit teilen, größter Strom groß, weitere als Vorschaubilder, Vollbild.
