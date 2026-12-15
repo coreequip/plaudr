@@ -85,6 +85,10 @@ export class PeerLink implements PeerLinkLike {
   private localAfk = false;
   private screenTx: RTCRtpTransceiver | null = null;
   private screenMode: ScreenMode = 'text';
+  private screenReceivers = 1;
+  private audioSender: RTCRtpSender | null = null;
+  /** Zuletzt empfangene Bildschirmspur; ein verspätetes Ende einer älteren löscht sie nicht. */
+  private remoteVideo: MediaStream | null = null;
   private readonly ctl: RTCDataChannel;
   private makingOffer = false;
   private ignoreOffer = false;
@@ -109,7 +113,7 @@ export class PeerLink implements PeerLinkLike {
     };
     if (o.localStream) {
       // Der Ton hat Vorrang vor einer Bildschirmspur: Bei knappem Upload drosselt der Browser zuerst das Bild.
-      for (const t of o.localStream.getAudioTracks()) setPriority(pc.addTrack(t, o.localStream), 'high');
+      for (const t of o.localStream.getAudioTracks()) setPriority((this.audioSender = pc.addTrack(t, o.localStream)), 'high');
     } else {
       pc.addTransceiver('audio', { direction: 'recvonly' });
     }
@@ -135,7 +139,12 @@ export class PeerLink implements PeerLinkLike {
     pc.ontrack = (e) => {
       if (e.track.kind === 'video') {
         const stream = e.streams[0] ?? new MediaStream([e.track]);
-        const gone = () => o.onVideo?.(null);
+        this.remoteVideo = stream;
+        const gone = () => {
+          if (this.remoteVideo !== stream) return;
+          this.remoteVideo = null;
+          o.onVideo?.(null);
+        };
         stream.onremovetrack = gone;
         e.track.onended = gone;
         o.onVideo?.(stream);
@@ -144,6 +153,13 @@ export class PeerLink implements PeerLinkLike {
       // Chromium: so wenig Puffer wie möglich, der Jitterpuffer wächst bei Bedarf selbst.
       if ('jitterBufferTarget' in e.receiver) (e.receiver as { jitterBufferTarget: number | null }).jitterBufferTarget = 0;
       o.onTrack(e.streams[0] ?? new MediaStream([e.track]));
+    };
+
+    // Nach dem Aushandeln gibt es Encodings: Sender-Werte, die vorher nicht griffen, jetzt setzen.
+    pc.onsignalingstatechange = () => {
+      if (pc.signalingState !== 'stable') return;
+      if (this.audioSender) setPriority(this.audioSender, 'high');
+      this.setScreenBitrate(this.screenReceivers);
     };
 
     pc.oniceconnectionstatechange = () => {
@@ -202,12 +218,20 @@ export class PeerLink implements PeerLinkLike {
   }
 
   setScreenBitrate(receivers: number): void {
+    this.screenReceivers = receivers;
     const sender = this.screenTx?.sender;
     if (!sender) return;
+    const warn = (err: unknown) => console.warn('[plaudr] Sender-Werte abgelehnt', err);
     try {
-      void sender.setParameters(applySenderParams(sender.getParameters(), this.screenMode, receivers)).catch((err) => console.warn('[plaudr] Sender-Werte abgelehnt', err));
+      const p = applySenderParams(sender.getParameters(), this.screenMode, receivers);
+      // Kennt der Browser degradationPreference nicht, sollen Bitrate und Bildrate trotzdem gelten.
+      void sender.setParameters(p).catch(() => {
+        const rest = { ...p } as RTCRtpSendParameters & { degradationPreference?: unknown };
+        delete rest.degradationPreference;
+        return sender.setParameters(rest).catch(warn);
+      });
     } catch (err) {
-      console.warn('[plaudr] Sender-Werte abgelehnt', err);
+      warn(err);
     }
   }
 

@@ -51,8 +51,9 @@ export function perReceiverBitrate(mode: ScreenMode, receivers: number): number 
 /** Setzt Bildrate, Bitrate, Vorrang (niedrig, der Ton hat Vorrang) und was bei Engpass nachgibt. */
 export function applySenderParams(p: RTCRtpSendParameters, mode: ScreenMode, receivers: number): RTCRtpSendParameters {
   const lim = SCREEN_LIMITS[mode];
-  const enc = p.encodings.length ? p.encodings : [{}];
-  p.encodings = enc.map((e) => ({ ...e, maxFramerate: lim.fps, maxBitrate: perReceiverBitrate(mode, receivers), priority: 'low', networkPriority: 'low' }));
+  // Vor dem Aushandeln liefern manche Engines (WebKit) keine Encodings; ein erfundenes lehnt setParameters ab.
+  // Dann gilt nur degradationPreference, den Rest holt der Aufrufer nach dem Aushandeln nach.
+  p.encodings = p.encodings.map((e) => ({ ...e, maxFramerate: lim.fps, maxBitrate: perReceiverBitrate(mode, receivers), priority: 'low', networkPriority: 'low' }));
   (p as RTCRtpSendParameters & { degradationPreference?: RTCDegradationPreference }).degradationPreference = lim.degradation;
   return p;
 }

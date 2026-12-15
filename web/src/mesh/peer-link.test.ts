@@ -59,9 +59,14 @@ class FakePC {
 class FakeSender {
   params: RTCRtpSendParameters = { encodings: [{}] } as unknown as RTCRtpSendParameters;
   set: RTCRtpSendParameters[] = [];
+  rejectDegradation = false;
   replaced: unknown[] = [];
   getParameters() { return structuredClone(this.params); }
-  async setParameters(p: RTCRtpSendParameters) { this.set.push(p); this.params = p; }
+  async setParameters(p: RTCRtpSendParameters) {
+    if (this.rejectDegradation && 'degradationPreference' in p) throw new DOMException('nein', 'InvalidModificationError');
+    this.set.push(p);
+    this.params = p;
+  }
   async replaceTrack(t: unknown) { this.replaced.push(t); }
 }
 
@@ -225,6 +230,40 @@ describe('Bildschirm', () => {
     expect(receiver.jitterBufferTarget).toBe(200);
     s.onremovetrack!({} as MediaStreamTrackEvent);
     expect(videos).toEqual([s, null]);
+  });
+
+  test('Sender-Werte vor dem Aushandeln ohne Encodings: nach dem Aushandeln (stable) nachgeholt', () => {
+    link.setScreen(track, stream, 'text', 2);
+    const tx = screenTx()[0];
+    tx.sender.params = { encodings: [] } as unknown as RTCRtpSendParameters;
+    tx.sender.set = [];
+    link.setScreenBitrate(2);
+    expect(tx.sender.set.every((p) => p.encodings.length === 0)).toBe(true);
+    tx.sender.params = { encodings: [{}] } as unknown as RTCRtpSendParameters;
+    pc.signalingState = 'stable';
+    (pc as unknown as { onsignalingstatechange: () => void }).onsignalingstatechange();
+    expect(tx.sender.set.at(-1)!.encodings[0]).toMatchObject({ maxBitrate: 2_500_000, maxFramerate: 15 });
+  });
+
+  test('lehnt der Browser degradationPreference ab, gelten Bitrate und Bildrate trotzdem', async () => {
+    link.setScreen(track, stream, 'motion', 1);
+    const tx = screenTx()[0];
+    tx.sender.rejectDegradation = true;
+    tx.sender.set = [];
+    link.setScreenBitrate(1);
+    await vi.waitFor(() => expect(tx.sender.set.at(-1)?.encodings[0]).toMatchObject({ maxBitrate: 4_000_000, maxFramerate: 60 }));
+  });
+
+  test('ein altes Bildende nach einem neuen Bild löscht das neue nicht', () => {
+    const mk = () => ({ onremovetrack: null as null | (() => void) }) as unknown as MediaStream;
+    const [s1, s2] = [mk(), mk()];
+    const ev = (s: MediaStream) => ({ receiver: {}, streams: [s], track: { kind: 'video' } });
+    (pc.ontrack as (e: unknown) => void)(ev(s1));
+    (pc.ontrack as (e: unknown) => void)(ev(s2));
+    s1.onremovetrack!({} as MediaStreamTrackEvent);
+    expect(videos).toEqual([s1, s2]);
+    s2.onremovetrack!({} as MediaStreamTrackEvent);
+    expect(videos).toEqual([s1, s2, null]);
   });
 
   test('empfangener state mit screen setzt remoteScreen und meldet die Änderung', () => {

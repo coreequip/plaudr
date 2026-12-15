@@ -23,7 +23,7 @@ import { initCallHeader } from './ui/call-view';
 import { initControls } from './ui/controls';
 import { initChat } from './ui/chat';
 import { initStage, type Share } from './ui/stage';
-import { initShareButton, startShare } from './ui/share';
+import { initShareButton, oncePending, startShare } from './ui/share';
 import type { ScreenMode } from './mesh/screen';
 import { initDebug } from './ui/debug';
 import { loadPrefs, savePrefs } from './ui/prefs';
@@ -322,7 +322,8 @@ async function join(secret: string): Promise<void> {
     shareButton.setSharing(false);
     refreshStage();
   };
-  const startOwnShare = async (mode: ScreenMode) => {
+  // Ein zweiter Klick, während der Auswahldialog offen ist, startet keine zweite Aufnahme.
+  const startOwnShare = oncePending(async (mode: ScreenMode) => {
     if (ownShare) return;
     let stream: MediaStream | null;
     try {
@@ -345,7 +346,7 @@ async function join(secret: string): Promise<void> {
     mesh.setScreen(track, stream, mode);
     shareButton.setSharing(true);
     refreshStage();
-  };
+  });
   const shareButton = initShareButton({ mode: () => loadPrefs().screenMode, start: (m) => void startOwnShare(m), stop: stopOwnShare });
 
   const mesh = new Mesh({

@@ -18,6 +18,20 @@ export async function startShare(mode: ScreenMode, getDisplay: GetDisplay = (c) 
   return stream;
 }
 
+/** Solange ein Aufruf läuft (etwa der Auswahldialog offen ist), werden weitere ignoriert. */
+export function oncePending<A extends unknown[]>(fn: (...a: A) => Promise<void>): (...a: A) => Promise<void> {
+  let pending = false;
+  return async (...a) => {
+    if (pending) return;
+    pending = true;
+    try {
+      await fn(...a);
+    } finally {
+      pending = false;
+    }
+  };
+}
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export interface ShareButtonOptions {

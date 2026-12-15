@@ -48,3 +48,8 @@ test('Firefox erkennen', () => {
   expect(isFirefox('Mozilla/5.0 (Macintosh; rv:133.0) Gecko/20100101 Firefox/133.0')).toBe(true);
   expect(isFirefox('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131.0 Safari/537.36')).toBe(false);
 });
+
+test('ohne Encodings (vor dem Aushandeln) wird keins erfunden', () => {
+  const p = applySenderParams({ encodings: [] } as unknown as RTCRtpSendParameters, 'text', 1);
+  expect(p.encodings).toEqual([]);
+});
