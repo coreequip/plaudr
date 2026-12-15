@@ -61,12 +61,11 @@ export function initial(name: string): string {
  * Zustandszeile einer Karte: Verbindungsprobleme zuerst (sonst sähe ein abgerissener, stummer Peer nur „stumm“),
  * dann stumm geschaltet, dann spricht, sonst verbunden.
  */
-export function peerStateText(s: { state: RTCPeerConnectionState; muted: boolean; speaking: boolean; afk?: boolean }): string {
+export function peerStateText(s: { state: RTCPeerConnectionState; muted: boolean; speaking: boolean; afk?: boolean; screen?: boolean }): string {
   if (s.state !== 'connected') return STATE_LABEL[s.state] ?? '';
   if (s.afk) return 'abwesend';
-  if (s.muted) return 'stumm geschaltet';
-  if (s.speaking) return 'spricht';
-  return STATE_LABEL.connected;
+  const base = s.muted ? 'stumm geschaltet' : s.speaking ? 'spricht' : STATE_LABEL.connected;
+  return s.screen ? `${base} · teilt Bildschirm` : base;
 }
 
 function stateText(li: HTMLElement): string {
@@ -75,6 +74,7 @@ function stateText(li: HTMLElement): string {
     muted: li.classList.contains('muted'),
     speaking: li.classList.contains('speaking'),
     afk: li.classList.contains('afk'),
+    screen: li.classList.contains('screen'),
   });
 }
 
@@ -127,6 +127,7 @@ function updateCard(li: HTMLLIElement, p: PeerView): void {
   li.dataset.state = p.state;
   li.classList.toggle('muted', p.muted || p.afk);
   li.classList.toggle('afk', p.afk);
+  li.classList.toggle('screen', p.screen);
   if (p.muted || p.afk) li.classList.remove('speaking');
   const setText = (sel: string, t: string) => {
     const e = li.querySelector(sel)!;

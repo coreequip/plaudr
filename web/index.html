@@ -180,6 +180,8 @@
           </button>
           <div class="foot-row">
             <label class="check"><input id="denoise" type="checkbox" /> Rauschunterdrückung</label>
+            <button id="share" class="foot-icon outline-plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu" aria-pressed="false" aria-label="Bildschirm teilen" title="Bildschirm teilen" hidden><svg class="ico-share" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/></svg><svg class="ico-share-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m22 3-5 5"/><path d="m17 3 5 5"/></svg></button>
+            <div id="share-menu" class="chat-to-menu share-menu" role="menu" aria-label="Bildschirm teilen" hidden></div>
             <button id="afk" class="foot-icon outline" aria-label="Abwesend" title="Abwesend: Mikrofon und Ton aus, die anderen sehen „abwesend“"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/></svg></button>
             <button id="leave" class="foot-icon leave" aria-label="Verlassen" title="Gespräch verlassen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" x2="2" y1="2" y2="22"/></svg></button>
           </div>
@@ -256,6 +258,15 @@
               <button id="sound-off" aria-pressed="false">Aus</button>
             </div>
             <span class="hint">Kurze Töne bei Stumm, Abwesend, Kommen, Gehen, Auflegen und Nachrichten. Nur du hörst sie.</span>
+          </section>
+
+          <section class="set-card" aria-labelledby="set-screen">
+            <span id="set-screen" class="section-label">BILDSCHIRMFREIGABE</span>
+            <div class="modes" role="group" aria-label="Voreinstellung der Bildschirmfreigabe">
+              <button id="screen-text" aria-pressed="false">Scharfer Text</button>
+              <button id="screen-motion" aria-pressed="false">Spiele</button>
+            </div>
+            <span class="hint">Scharfer Text für Code und Dokumente, Spiele für flüssige Bewegung. Vor jedem Teilen kannst du umstellen. Ton wird nicht mitgeschickt.</span>
           </section>
 
           <section class="set-card" aria-labelledby="set-look">

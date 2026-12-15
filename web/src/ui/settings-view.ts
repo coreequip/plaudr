@@ -6,6 +6,7 @@ import type { PeerView } from '../mesh/mesh';
 import { detectOs, type Autostart, type Platform, type Shortcut } from '../platform/platform';
 import { recordKey } from '../platform/shortcut';
 import { playSound, SOUND_STYLES } from '../audio/cues';
+import { SCREEN_MODES } from '../mesh/screen';
 import { fingerprintWords } from '../crypto/words';
 import { mountBackupPanel, showBackupState } from './backup-panel';
 import type { UiPrefs } from './prefs';
@@ -138,6 +139,7 @@ export function initSettings(o: SettingsOptions): SettingsView {
     }
     $<HTMLInputElement>('auto-join').checked = p.autoJoin;
     for (const t of SOUND_STYLES) $(`sound-${t}`).setAttribute('aria-pressed', String(p.sounds === t));
+    for (const m of SCREEN_MODES) $(`screen-${m}`).setAttribute('aria-pressed', String(p.screenMode === m));
   };
 
   const renderAudio = () => {
@@ -232,6 +234,12 @@ export function initSettings(o: SettingsOptions): SettingsView {
       setPrefs({ sounds: t });
       renderPrefs();
       playSound('join', t);
+    };
+  }
+  for (const m of SCREEN_MODES) {
+    $(`screen-${m}`).onclick = () => {
+      setPrefs({ screenMode: m });
+      renderPrefs();
     };
   }
   $<HTMLInputElement>('auto-join').onchange = (e) => setPrefs({ autoJoin: (e.target as HTMLInputElement).checked });

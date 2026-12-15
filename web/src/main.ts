@@ -22,6 +22,9 @@ import { initBackupPanel, showBackupState } from './ui/backup-panel';
 import { initCallHeader } from './ui/call-view';
 import { initControls } from './ui/controls';
 import { initChat } from './ui/chat';
+import { initStage, type Share } from './ui/stage';
+import { initShareButton, startShare } from './ui/share';
+import type { ScreenMode } from './mesh/screen';
 import { initDebug } from './ui/debug';
 import { loadPrefs, savePrefs } from './ui/prefs';
 import { initRoomsView } from './ui/rooms-view';
@@ -45,6 +48,8 @@ declare global {
       remoteSdp(peerId: string): string | null;
       /** Gespielte Töne dieses Gesprächs, in Reihenfolge (für Tests). */
       cues(): CueId[];
+      /** Läuft eine eigene Bildschirmfreigabe? */
+      sharing(): boolean;
     };
   }
 }
@@ -276,6 +281,8 @@ async function join(secret: string): Promise<void> {
     report();
     view.renderPeers(peers);
     chat.peersChanged(peers);
+    lastPeers = peers;
+    refreshStage();
     settingsView?.refreshPeers();
     const before = seen.size;
     for (const p of peers) if (p.name) seen.add(p.name);
@@ -286,6 +293,61 @@ async function join(secret: string): Promise<void> {
   const signaling = new Signaling({ drone, roomId, roomKey, identity: me });
   const chat = initChat({ send: (text, to) => mesh.sendMsg(text, to), openLink: isDesktop() ? (url) => void platformReady.then((p) => p.openUrl?.(url)) : undefined });
   view.onPeerClick((id) => chat.writeTo(id));
+
+  // Bildschirmfreigabe (Spec §14.5): eigene und fremde Freigaben auf der Bühne. Eine fremde zählt erst, wenn der
+  // Kontrollkanal „teilt“ meldet und die Spur da ist; so bleibt kein schwarzes Bild stehen.
+  const stage = initStage();
+  const remoteVideo = new Map<string, { stream: MediaStream; since: number }>();
+  let ownShare: { stream: MediaStream; since: number } | null = null;
+  let lastPeers: PeerView[] = [];
+  let shownIds = new Set<string>();
+  const refreshStage = () => {
+    const shares: Share[] = [];
+    if (ownShare) shares.push({ id: 'self', name: 'Du', stream: ownShare.stream, since: ownShare.since, mine: true });
+    for (const p of lastPeers) {
+      const v = remoteVideo.get(p.peerId);
+      if (v && p.screen) shares.push({ id: p.peerId, name: p.name || 'Unbekannt', stream: v.stream, since: v.since, mine: false });
+    }
+    const fresh = shares.filter((x) => !shownIds.has(x.id));
+    shownIds = new Set(shares.map((x) => x.id));
+    stage.set(shares, fresh.find((x) => !x.mine) ?? fresh[0] ?? null);
+    stage.setBlind(lastPeers.filter((p) => !p.screenCapable).map((p) => p.name || 'Unbekannt'));
+  };
+  const stopOwnShare = () => {
+    if (!ownShare) return;
+    const { stream } = ownShare;
+    ownShare = null;
+    mesh.setScreen(null, null, 'text');
+    for (const t of stream.getTracks()) t.stop();
+    shareButton.setSharing(false);
+    refreshStage();
+  };
+  const startOwnShare = async (mode: ScreenMode) => {
+    if (ownShare) return;
+    let stream: MediaStream | null;
+    try {
+      stream = await startShare(mode);
+    } catch (err) {
+      console.warn('[plaudr] Bildschirmfreigabe fehlgeschlagen', err);
+      view.notice('Bildschirmfreigabe ist hier nicht möglich.');
+      return;
+    }
+    const track = stream?.getVideoTracks()[0];
+    if (!stream || !track || left || afk) {
+      for (const t of stream?.getTracks() ?? []) t.stop();
+      return;
+    }
+    // „Freigabe beenden“ in der Leiste des Browsers oder des Systems.
+    track.addEventListener('ended', () => {
+      if (ownShare?.stream === stream) stopOwnShare();
+    });
+    ownShare = { stream, since: performance.now() };
+    mesh.setScreen(track, stream, mode);
+    shareButton.setSharing(true);
+    refreshStage();
+  };
+  const shareButton = initShareButton({ mode: () => loadPrefs().screenMode, start: (m) => void startOwnShare(m), stop: stopOwnShare });
+
   const mesh = new Mesh({
     signaling, selfId, selfPub: me.pub, name, localStream, iceServers,
     onTrack: view.attachAudio,
@@ -296,11 +358,18 @@ async function join(secret: string): Promise<void> {
       chat.received(mesh.peers().find((p) => p.peerId === from), m);
       sound('message');
     },
+    onVideo: (from, stream) => {
+      if (stream) remoteVideo.set(from, { stream, since: performance.now() });
+      else remoteVideo.delete(from);
+      refreshStage();
+    },
   });
   // Ohne Mikrofon oder im Modus Stumm sehen die anderen „stumm geschaltet“ (Kontrollkanal, Spec §6).
   const syncMuted = () => mesh.setMuted(!capture || settings.mode === 'muted' || afk);
   /** Schaltet abwesend um, ohne Ton und ohne die Aufnahme anzufassen. */
   const markAfk = (on: boolean) => {
+    // Abwesend beendet die eigene Freigabe; sie soll nicht unbemerkt weiterlaufen.
+    if (on) stopOwnShare();
     afk = on;
     view.setPlaybackMuted(on);
     mesh.setAfk(on);
@@ -417,6 +486,7 @@ async function join(secret: string): Promise<void> {
       sending = false;
       report(false);
       callActions = null;
+      stopOwnShare();
       // Der Ton soll zu Ende klingen, bevor die Seite wechselt oder die App beendet wird.
       sound('hangup');
       await Promise.all([mesh.leave(), new Promise((r) => setTimeout(r, cueLength('hangup') + 150))]);
@@ -443,6 +513,7 @@ async function join(secret: string): Promise<void> {
     setPressed: (b) => capture?.setPressed(b),
     remoteSdp: (id) => mesh.remoteSdp(id),
     cues: () => [...played],
+    sharing: () => ownShare !== null,
   };
 }
 

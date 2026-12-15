@@ -16,6 +16,16 @@ describe('peerStateText', () => {
   });
 });
 
+describe('peerStateText mit Bildschirmfreigabe', () => {
+  it('„teilt Bildschirm“ steht hinter spricht, verbunden und stumm, nicht bei Problemen oder abwesend', () => {
+    expect(peerStateText({ state: 'connected', muted: false, speaking: false, screen: true })).toBe('verbunden · teilt Bildschirm');
+    expect(peerStateText({ state: 'connected', muted: false, speaking: true, screen: true })).toBe('spricht · teilt Bildschirm');
+    expect(peerStateText({ state: 'connected', muted: true, speaking: false, screen: true })).toBe('stumm geschaltet · teilt Bildschirm');
+    expect(peerStateText({ state: 'connected', muted: true, speaking: false, afk: true, screen: true })).toBe('abwesend');
+    expect(peerStateText({ state: 'disconnected', muted: false, speaking: false, screen: true })).toBe('unterbrochen');
+  });
+});
+
 describe('initial', () => {
   it('nimmt den ersten Buchstaben groß', () => {
     expect(initial(' anna')).toBe('A');
