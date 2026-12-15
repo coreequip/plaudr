@@ -34,6 +34,11 @@ class FakeLink implements PeerLinkLike {
   localAfk: boolean[] = [];
   outbox: { id: string; text: string; priv: boolean }[] = [];
   open = true;
+  remoteScreen = false;
+  screen: [MediaStreamTrack | null, MediaStream | null, string, number][] = [];
+  bitrates: number[] = [];
+  setScreen(t: MediaStreamTrack | null, s: MediaStream | null, mode: string, receivers: number) { this.screen.push([t, s, mode, receivers]); }
+  setScreenBitrate(r: number) { this.bitrates.push(r); }
   constructor(readonly opts: PeerLinkOptions) {}
   get peerId() { return this.opts.peerId; }
   async handle(p: Payload) { this.handled.push(p); }
@@ -54,9 +59,10 @@ let mesh: Mesh;
 let hellos: [string, string][];
 let changes: PeerView[][];
 let received: [string, string, boolean][];
+let videos: [string, MediaStream | null][];
 
-const hello = (from: string, cid = 'c-' + from, name = from, sid = 'S-' + from) =>
-  sig.emitMsg({ kind: 'hello', from, cid, body: { pub: 'PUB-' + from, sid, name, caps: [] } });
+const hello = (from: string, cid = 'c-' + from, name = from, sid = 'S-' + from, caps: string[] = []) =>
+  sig.emitMsg({ kind: 'hello', from, cid, body: { pub: 'PUB-' + from, sid, name, caps } });
 const linksFor = (id: string) => links.filter((l) => l.peerId === id);
 const live = (id: string) => linksFor(id).filter((l) => !l.closed);
 
@@ -67,19 +73,21 @@ beforeEach(() => {
   hellos = [];
   changes = [];
   received = [];
+  videos = [];
   mesh = new Mesh({
     signaling: sig, selfId: 'M', selfPub: 'PUB-M', sid: 'S-M', name: 'Mira', localStream: null, iceServers: [],
     createLink: (o) => { const l = new FakeLink(o); links.push(l); return l; },
     onTrack: () => {}, onPeerGone: (id) => gone.push(id), onChange: (p) => changes.push(p),
     onHello: (id, n) => hellos.push([id, n]),
     onMsg: (id, m) => received.push([id, m.text, m.priv]),
+    onVideo: (id, v) => videos.push([id, v]),
   });
   mesh.start();
 });
 
 test('ready schickt hello an alle', () => {
   sig.ready.forEach((cb) => cb('c-self'));
-  expect(sig.sent).toEqual([{ kind: 'hello', to: '*', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: [] } }]);
+  expect(sig.sent).toEqual([{ kind: 'hello', to: '*', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen'] } }]);
 });
 
 describe('hello', () => {
@@ -100,19 +108,19 @@ describe('hello', () => {
   test('beantwortet hello eines Unbekannten direkt mit eigenem Namen, ein bekanntes nicht', () => {
     hello('B');
     hello('B', 'c-new');
-    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: [] } }]);
+    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen'] } }]);
   });
   test('an mich gerichtetes hello eines Unbekannten legt keinen Link an, liefert aber den Namen fürs offer', () => {
     sig.emitMsg({ kind: 'hello', from: 'C', to: 'M', body: { pub: 'PUB-C', sid: 'S', name: 'Cem', caps: [] } });
     expect(links).toHaveLength(0);
     expect(sig.sent).toEqual([]);
     sig.emitMsg({ kind: 'offer', from: 'C', body: { sdp: 'x' } });
-    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false }]);
+    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false, screen: false, screenCapable: false }]);
   });
   test('ein Peer aus einem offer bekommt seinen Namen aus dem späteren hello', () => {
     sig.emitMsg({ kind: 'offer', from: 'C', body: { sdp: 'x' } });
     hello('C', 'c-C', 'Cem');
-    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false }]);
+    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false, screen: false, screenCapable: false }]);
   });
   test('eigene Nachrichten werden ignoriert', () => {
     hello('M');
@@ -244,7 +252,7 @@ describe('neue Sitzung desselben Teilnehmers (Neuladen ohne bye)', () => {
     expect(linksFor('B')[0].closed).toBe(true);
     expect(live('B')).toHaveLength(1);
     expect(live('B')[0].cid).toBe('c-new');
-    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: [] } }]);
+    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen'] } }]);
   });
   test('gleiche sid mit neuer cid (Signaling-Reconnect) behält den Link', () => {
     hello('B', 'c-old', 'Bea', 'S-1');
@@ -332,5 +340,61 @@ describe('Kurznachrichten', () => {
     hello('B', 'c-B2', 'B', 'S-B2');
     linksFor('B')[0].opts.onMsg!({ id: 'm', text: 'alt', priv: false });
     expect(received).toEqual([['B', 'servus', true]]);
+  });
+});
+
+describe('Bildschirmfreigabe', () => {
+  const t = { kind: 'video' } as MediaStreamTrack;
+  const st = { id: 'share' } as MediaStream;
+  const capable = (id: string) => hello(id, 'c-' + id, id, 'S-' + id, ['screen']);
+
+  test('nur Teilnehmer mit screen bekommen die Spur, Bitrate nach Zahl der Empfänger', () => {
+    capable('A');
+    hello('B');
+    mesh.setScreen(t, st, 'text');
+    expect(linksFor('A')[0].screen).toEqual([[t, st, 'text', 1]]);
+    expect(linksFor('B')[0].screen).toEqual([]);
+    expect(mesh.peers().find((p) => p.peerId === 'B')!.screenCapable).toBe(false);
+    expect(mesh.peers().find((p) => p.peerId === 'A')!.screenCapable).toBe(true);
+  });
+
+  test('wer während der Freigabe kommt, bekommt die Spur; die anderen werden neu verteilt', () => {
+    capable('A');
+    mesh.setScreen(t, st, 'motion');
+    capable('C');
+    expect(linksFor('C')[0].screen).toEqual([[t, st, 'motion', 2]]);
+    expect(linksFor('A')[0].bitrates).toEqual([2]);
+  });
+
+  test('wer geht: Bild weg gemeldet, Bitrate der übrigen neu verteilt', () => {
+    capable('A');
+    capable('C');
+    mesh.setScreen(t, st, 'text');
+    sig.emitMsg({ kind: 'bye', from: 'C' });
+    expect(videos).toContainEqual(['C', null]);
+    expect(linksFor('A')[0].bitrates).toEqual([1]);
+  });
+
+  test('Bild vom aktuellen Link wird weitergereicht', () => {
+    capable('A');
+    linksFor('A')[0].opts.onVideo!(st);
+    expect(videos).toEqual([['A', st]]);
+  });
+
+  test('beenden geht an alle fähigen Links, neue bekommen danach nichts', () => {
+    capable('A');
+    hello('B');
+    mesh.setScreen(t, st, 'text');
+    mesh.setScreen(null, null, 'text');
+    expect(linksFor('A')[0].screen.at(-1)).toEqual([null, null, 'text', 0]);
+    expect(linksFor('B')[0].screen).toEqual([]);
+    capable('C');
+    expect(linksFor('C')[0].screen).toEqual([]);
+  });
+
+  test('peers() zeigt, wer teilt', () => {
+    capable('A');
+    linksFor('A')[0].remoteScreen = true;
+    expect(mesh.peers()[0].screen).toBe(true);
   });
 });

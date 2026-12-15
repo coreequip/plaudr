@@ -3,6 +3,7 @@ import type { Bodies, Payload } from '../signaling/types';
 import { randomBase64url } from '../util/base64url';
 import { summarizeStats, type PeerStats } from './stats';
 import { PeerLink, type MsgBody, type PeerLinkLike, type PeerLinkOptions } from './peer-link';
+import type { ScreenMode } from './screen';
 
 const LEAVE_GRACE_MS = 5000;
 
@@ -16,6 +17,10 @@ export interface PeerView {
   state: RTCPeerConnectionState;
   muted: boolean;
   afk: boolean;
+  /** Teilt laut Kontrollkanal den Bildschirm. */
+  screen: boolean;
+  /** Kann Freigaben empfangen (hello mit caps 'screen'); ältere Versionen nicht. */
+  screenCapable: boolean;
 }
 
 export interface MeshOptions {
@@ -35,7 +40,12 @@ export interface MeshOptions {
   onHello?: (peerId: string, name: string) => void;
   /** Kurznachricht eines anderen Teilnehmers (Spec §14.4). */
   onMsg?: (peerId: string, m: MsgBody) => void;
+  /** Bildschirmspur eines Teilnehmers kam an (Stream) oder ist weg (null), Spec §14.5. */
+  onVideo?: (peerId: string, s: MediaStream | null) => void;
 }
+
+/** Diese Version kann Bildschirmfreigaben empfangen; ältere bekommen keine Videospur (sie würden sie als Ton abspielen). */
+const CAPS = ['screen'];
 
 /** Hält zu jedem anderen Teilnehmer genau einen PeerLink (Full Mesh). */
 export class Mesh {
@@ -47,6 +57,9 @@ export class Mesh {
   private left = false;
   private muted = false;
   private afk = false;
+  private screen: { track: MediaStreamTrack; stream: MediaStream; mode: ScreenMode } | null = null;
+  /** Wer Freigaben empfangen kann, laut hello. */
+  private readonly screenCaps = new Map<string, boolean>();
   private readonly sid: string;
   private readonly leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly createLink: (o: PeerLinkOptions) => PeerLinkLike;
@@ -71,7 +84,7 @@ export class Mesh {
   }
 
   peers(): PeerView[] {
-    return [...this.links.values()].map((l) => ({ peerId: l.peerId, name: l.name, pub: this.pubs.get(l.peerId) ?? '', state: l.state, muted: l.remoteMuted, afk: l.remoteAfk }));
+    return [...this.links.values()].map((l) => ({ peerId: l.peerId, name: l.name, pub: this.pubs.get(l.peerId) ?? '', state: l.state, muted: l.remoteMuted, afk: l.remoteAfk, screen: l.remoteScreen, screenCapable: this.capable(l.peerId) }));
   }
 
   /** Eigener Stumm-Status; geht an alle Links und an später angelegte. */
@@ -84,6 +97,13 @@ export class Mesh {
   setAfk(a: boolean): void {
     this.afk = a;
     for (const l of this.links.values()) l.setLocalAfk(a);
+  }
+
+  /** Eigene Bildschirmfreigabe (null: beenden); geht an alle fähigen Links und an später angelegte. */
+  setScreen(track: MediaStreamTrack | null, stream: MediaStream | null, mode: ScreenMode): void {
+    const targets = this.screenLinks();
+    this.screen = track && stream ? { track, stream, mode } : null;
+    for (const l of targets) l.setScreen(track, stream, mode, this.screen ? targets.length : 0);
   }
 
   /**
@@ -145,8 +165,9 @@ export class Mesh {
     let link = this.links.get(p.from);
     switch (p.kind) {
       case 'hello': {
-        const { name, sid, pub } = p.body as Bodies['hello'];
+        const { name, sid, pub, caps } = p.body as Bodies['hello'];
         this.pubs.set(p.from, pub);
+        this.screenCaps.set(p.from, Array.isArray(caps) && caps.includes('screen'));
         this.o.onHello?.(p.from, name);
         // Neue Sitzung derselben Identität (Neuladen oder Absturz ohne bye): Der alte Link ist tot, und das
         // Gegenüber kennt meinen Schlüssel nicht mehr. Also wie einen Neuen behandeln.
@@ -186,7 +207,7 @@ export class Mesh {
   }
 
   private helloBody(): Bodies['hello'] {
-    return { pub: this.o.selfPub, sid: this.sid, name: this.o.name, caps: [] };
+    return { pub: this.o.selfPub, sid: this.sid, name: this.o.name, caps: CAPS };
   }
 
   private add(peerId: string, cid: string, name: string): PeerLinkLike {
@@ -208,6 +229,9 @@ export class Mesh {
       onMsg: (m) => {
         if (isCurrent()) this.o.onMsg?.(peerId, m);
       },
+      onVideo: (s) => {
+        if (isCurrent()) this.o.onVideo?.(peerId, s);
+      },
       onState: (state) => {
         if (!isCurrent()) return;
         if (state === 'failed') {
@@ -227,8 +251,22 @@ export class Mesh {
     this.links.set(peerId, link);
     link.setLocalMuted(this.muted);
     link.setLocalAfk(this.afk);
+    if (this.screen && this.capable(peerId)) {
+      const { track, stream, mode } = this.screen;
+      const targets = this.screenLinks();
+      link.setScreen(track, stream, mode, targets.length);
+      for (const l of targets) if (l !== link) l.setScreenBitrate(targets.length);
+    }
     this.changed();
     return link;
+  }
+
+  private capable(peerId: string): boolean {
+    return this.screenCaps.get(peerId) === true;
+  }
+
+  private screenLinks(): PeerLinkLike[] {
+    return [...this.links.values()].filter((l) => this.capable(l.peerId));
   }
 
   private setCid(peerId: string, link: PeerLinkLike, cid: string): void {
@@ -250,7 +288,12 @@ export class Mesh {
     this.links.delete(peerId);
     this.sids.delete(peerId);
     link.close();
+    this.o.onVideo?.(peerId, null);
     this.o.onPeerGone(peerId);
+    if (this.screen && this.capable(peerId)) {
+      const targets = this.screenLinks();
+      for (const l of targets) l.setScreenBitrate(targets.length);
+    }
     this.changed();
   }
 

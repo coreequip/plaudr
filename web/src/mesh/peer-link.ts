@@ -2,6 +2,7 @@ import type { Bodies, Payload } from '../signaling/types';
 import { IceBatcher } from './ice-batcher';
 import { tuneOpus } from './sdp';
 import { encodeCtl, parseCtl, type CtlMsg } from './ctl';
+import { applySenderParams, isFirefox, orderCodecs, type ScreenMode } from './screen';
 
 /** Kurznachricht ohne Typfeld, wie Mesh und Oberfläche sie sehen. */
 export type MsgBody = Omit<CtlMsg, 'type'>;
@@ -18,6 +19,8 @@ export interface PeerLinkOptions {
   onRemoteState: () => void;
   /** Kurznachricht des Gegenübers. */
   onMsg?: (m: MsgBody) => void;
+  /** Bildschirmspur des Gegenübers kam an (Stream) oder ist weg (null). */
+  onVideo?: (s: MediaStream | null) => void;
 }
 
 export interface PeerLinkLike {
@@ -29,6 +32,15 @@ export interface PeerLinkLike {
   readonly remoteMuted: boolean;
   /** Abwesend laut Kontrollkanal; anfangs false. */
   readonly remoteAfk: boolean;
+  /** Teilt laut Kontrollkanal den Bildschirm; anfangs false. */
+  readonly remoteScreen: boolean;
+  /**
+   * Eigene Bildschirmspur an dieses Gegenüber (null: beenden). receivers: an wie viele insgesamt gesendet wird,
+   * danach richtet sich die Bitrate. Löst ein Neuaushandeln aus.
+   */
+  setScreen(track: MediaStreamTrack | null, stream: MediaStream | null, mode: ScreenMode, receivers: number): void;
+  /** Bitrate der laufenden Freigabe neu verteilen, wenn sich die Zahl der Empfänger ändert. */
+  setScreenBitrate(receivers: number): void;
   /** Teilt dem Gegenüber den eigenen Stumm-Status mit (vor dem Öffnen des Kanals nur gemerkt). */
   setLocalMuted(m: boolean): void;
   /** Teilt dem Gegenüber mit, ob man abwesend ist (vor dem Öffnen des Kanals nur gemerkt). */
@@ -44,6 +56,18 @@ export interface PeerLinkLike {
   close(): void;
 }
 
+/** Vorrang eines Senders; ohne Encodings (vor dem Aushandeln mancher Browser) bleibt es beim Standard. */
+function setPriority(sender: RTCRtpSender, priority: RTCPriorityType): void {
+  try {
+    const p = sender.getParameters();
+    if (!p.encodings?.length) return;
+    p.encodings = p.encodings.map((e) => ({ ...e, priority, networkPriority: priority }));
+    void sender.setParameters(p).catch((err) => console.warn('[plaudr] Vorrang abgelehnt', err));
+  } catch (err) {
+    console.warn('[plaudr] Vorrang abgelehnt', err);
+  }
+}
+
 const MAX_ICE_RESTARTS = 3;
 const LEVEL_STALE_MS = 500;
 /** So lange darf ein ICE-Neustart dauern, bevor er als gescheitert zählt (z. B. Gegenüber antwortet nie). */
@@ -56,8 +80,11 @@ export class PeerLink implements PeerLinkLike {
   name = '';
   remoteMuted = false;
   remoteAfk = false;
+  remoteScreen = false;
   private localMuted = false;
   private localAfk = false;
+  private screenTx: RTCRtpTransceiver | null = null;
+  private screenMode: ScreenMode = 'text';
   private readonly ctl: RTCDataChannel;
   private makingOffer = false;
   private ignoreOffer = false;
@@ -74,13 +101,15 @@ export class PeerLink implements PeerLinkLike {
       const m = parseCtl(e.data);
       if (m?.type === 'msg') return o.onMsg?.({ id: m.id, text: m.text, priv: m.priv });
       // Unverändert (etwa der Gleichstand beim Öffnen): nichts melden, sonst zeichnet die Liste ohne Grund neu.
-      if (!m || (m.muted === this.remoteMuted && m.afk === this.remoteAfk)) return;
+      if (!m || (m.muted === this.remoteMuted && m.afk === this.remoteAfk && m.screen === this.remoteScreen)) return;
       this.remoteMuted = m.muted;
       this.remoteAfk = m.afk;
+      this.remoteScreen = m.screen;
       o.onRemoteState();
     };
     if (o.localStream) {
-      for (const t of o.localStream.getAudioTracks()) pc.addTrack(t, o.localStream);
+      // Der Ton hat Vorrang vor einer Bildschirmspur: Bei knappem Upload drosselt der Browser zuerst das Bild.
+      for (const t of o.localStream.getAudioTracks()) setPriority(pc.addTrack(t, o.localStream), 'high');
     } else {
       pc.addTransceiver('audio', { direction: 'recvonly' });
     }
@@ -104,6 +133,14 @@ export class PeerLink implements PeerLinkLike {
     };
 
     pc.ontrack = (e) => {
+      if (e.track.kind === 'video') {
+        const stream = e.streams[0] ?? new MediaStream([e.track]);
+        const gone = () => o.onVideo?.(null);
+        stream.onremovetrack = gone;
+        e.track.onended = gone;
+        o.onVideo?.(stream);
+        return;
+      }
       // Chromium: so wenig Puffer wie möglich, der Jitterpuffer wächst bei Bedarf selbst.
       if ('jitterBufferTarget' in e.receiver) (e.receiver as { jitterBufferTarget: number | null }).jitterBufferTarget = 0;
       o.onTrack(e.streams[0] ?? new MediaStream([e.track]));
@@ -142,6 +179,38 @@ export class PeerLink implements PeerLinkLike {
     this.sendState();
   }
 
+  setScreen(track: MediaStreamTrack | null, stream: MediaStream | null, mode: ScreenMode, receivers: number): void {
+    if (track && stream) {
+      this.screenMode = mode;
+      if (this.screenTx) {
+        void this.screenTx.sender.replaceTrack(track).catch((err) => console.warn('[plaudr] Bildschirmspur tauschen', err));
+      } else {
+        this.screenTx = this.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+        try {
+          const codecs = RTCRtpReceiver.getCapabilities?.('video')?.codecs;
+          if (codecs?.length) this.screenTx.setCodecPreferences(orderCodecs(codecs, isFirefox()));
+        } catch (err) {
+          console.warn('[plaudr] Codec-Reihenfolge abgelehnt', err);
+        }
+      }
+      this.setScreenBitrate(receivers);
+    } else if (this.screenTx) {
+      this.screenTx.stop();
+      this.screenTx = null;
+    }
+    this.sendState();
+  }
+
+  setScreenBitrate(receivers: number): void {
+    const sender = this.screenTx?.sender;
+    if (!sender) return;
+    try {
+      void sender.setParameters(applySenderParams(sender.getParameters(), this.screenMode, receivers)).catch((err) => console.warn('[plaudr] Sender-Werte abgelehnt', err));
+    } catch (err) {
+      console.warn('[plaudr] Sender-Werte abgelehnt', err);
+    }
+  }
+
   sendMsg(m: MsgBody): boolean {
     if (this.ctl.readyState !== 'open') return false;
     try {
@@ -156,7 +225,7 @@ export class PeerLink implements PeerLinkLike {
   private sendState(): void {
     if (this.ctl.readyState !== 'open') return;
     try {
-      this.ctl.send(encodeCtl({ type: 'state', muted: this.localMuted, afk: this.localAfk, screen: false }));
+      this.ctl.send(encodeCtl({ type: 'state', muted: this.localMuted, afk: this.localAfk, screen: this.screenTx !== null }));
     } catch (err) {
       console.warn('[plaudr] Kontrollkanal sendet nicht', err);
     }

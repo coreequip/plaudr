@@ -40,14 +40,38 @@ class FakePC {
     readyState: 'connecting', sent: [], send(d: string) { this.sent.push(d); },
   };
   createDataChannel() { return this.channel; }
-  addTransceiver() { return {}; }
-  addTrack() { return {}; }
+  transceivers: FakeTx[] = [];
+  addTransceiver(what: unknown, init?: RTCRtpTransceiverInit) {
+    const tx = new FakeTx(what, init);
+    this.transceivers.push(tx);
+    return tx;
+  }
+  audioSender = new FakeSender();
+  addTrack() { return this.audioSender; }
   restartIce() { this.restarts++; }
   close() { this.closed = true; }
   setIce(s: RTCIceConnectionState) {
     this.iceConnectionState = s;
     this.oniceconnectionstatechange?.();
   }
+}
+
+class FakeSender {
+  params: RTCRtpSendParameters = { encodings: [{}] } as unknown as RTCRtpSendParameters;
+  set: RTCRtpSendParameters[] = [];
+  replaced: unknown[] = [];
+  getParameters() { return structuredClone(this.params); }
+  async setParameters(p: RTCRtpSendParameters) { this.set.push(p); this.params = p; }
+  async replaceTrack(t: unknown) { this.replaced.push(t); }
+}
+
+class FakeTx {
+  sender = new FakeSender();
+  stopped = false;
+  codecs: RTCRtpCodec[] | null = null;
+  constructor(readonly what: unknown, readonly init?: RTCRtpTransceiverInit) {}
+  setCodecPreferences(c: RTCRtpCodec[]) { this.codecs = c; }
+  stop() { this.stopped = true; }
 }
 
 const OPUS_SDP = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n';
@@ -59,9 +83,13 @@ let pc: FakePC;
 let remoteStates: number;
 let msgs: { id: string; text: string; priv: boolean }[];
 
+let videos: (MediaStream | null)[];
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('RTCPeerConnection', FakePC);
+  vi.stubGlobal('RTCRtpReceiver', { getCapabilities: () => ({ codecs: [{ mimeType: 'video/VP8', clockRate: 90000 }, { mimeType: 'video/AV1', clockRate: 90000 }], headerExtensions: [] }) });
+  videos = [];
   states = [];
   remoteStates = 0;
   msgs = [];
@@ -71,6 +99,7 @@ beforeEach(() => {
     send: (kind, body) => sent.push({ kind, body }), onTrack: () => {}, onState: (s) => states.push(s),
     onRemoteState: () => remoteStates++,
     onMsg: (m) => msgs.push(m),
+    onVideo: (v) => videos.push(v),
   });
   pc = FakePC.last;
 });
@@ -141,7 +170,7 @@ test('wird der Zustand während createOffer instabil, geht kein Angebot raus', a
 
 test('ontrack setzt den Jitterpuffer-Zielwert auf 0', () => {
   const receiver = { jitterBufferTarget: 200 as number | null };
-  (pc.ontrack as (e: unknown) => void)({ receiver, streams: [{}], track: {} });
+  (pc.ontrack as (e: unknown) => void)({ receiver, streams: [{}], track: { kind: 'audio' } });
   expect(receiver.jitterBufferTarget).toBe(0);
 });
 
@@ -149,6 +178,71 @@ test('ein kaputter Kandidat im Bündel verwirft die anderen nicht', async () => 
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   await link.handle({ kind: 'ice', from: 'B', to: 'A', cid: 'c', ts: 0, nonce: 'n', body: { c: [{ candidate: 'eins' }, { candidate: 'kaputt' }, { candidate: 'drei' }] } });
   expect(pc.added).toEqual(['eins', 'drei']);
+});
+
+describe('Bildschirm', () => {
+  const open = () => { pc.channel.readyState = 'open'; pc.channel.onopen!(); };
+  const track = { kind: 'video' } as MediaStreamTrack;
+  const stream = { id: 's' } as MediaStream;
+  const screenTx = () => pc.transceivers.filter((t) => t.what !== 'audio');
+
+  test('setScreen legt genau einen Sende-Transceiver an, mit Codec-Reihenfolge und Sender-Werten', () => {
+    open();
+    link.setScreen(track, stream, 'text', 2);
+    expect(screenTx()).toHaveLength(1);
+    const tx = screenTx()[0];
+    expect(tx.what).toBe(track);
+    expect(tx.init).toMatchObject({ direction: 'sendonly', streams: [stream] });
+    expect(tx.codecs!.map((c) => c.mimeType)).toEqual(['video/AV1', 'video/VP8']);
+    expect(tx.sender.set.at(-1)!.encodings[0]).toMatchObject({ maxBitrate: 2_500_000, maxFramerate: 15, priority: 'low' });
+    expect(JSON.parse(pc.channel.sent.at(-1)!)).toEqual({ type: 'state', muted: false, afk: false, screen: true });
+    // Ein zweites setScreen (etwa ein anderer Modus) legt keinen weiteren Transceiver an.
+    link.setScreen(track, stream, 'motion', 2);
+    expect(screenTx()).toHaveLength(1);
+    expect(tx.sender.set.at(-1)!.encodings[0]).toMatchObject({ maxBitrate: 4_000_000, maxFramerate: 60 });
+  });
+
+  test('setScreenBitrate verteilt neu, setScreen(null) stoppt den Transceiver und meldet das Ende', () => {
+    open();
+    link.setScreen(track, stream, 'text', 1);
+    const tx = screenTx()[0];
+    link.setScreenBitrate(3);
+    expect(tx.sender.set.at(-1)!.encodings[0].maxBitrate).toBe(2_000_000);
+    link.setScreen(null, null, 'text', 0);
+    expect(tx.stopped).toBe(true);
+    expect(JSON.parse(pc.channel.sent.at(-1)!)).toEqual({ type: 'state', muted: false, afk: false });
+  });
+
+  test('empfangene Videospur geht an onVideo, nicht an onTrack; entfernt meldet sie null', () => {
+    const tracks: unknown[] = [];
+    (link as unknown as { o: { onTrack: (s: unknown) => void } }).o.onTrack = (s) => tracks.push(s);
+    const s = { onremovetrack: null as null | (() => void) } as unknown as MediaStream;
+    const receiver = { jitterBufferTarget: 200 as number | null };
+    const t = { kind: 'video', onended: null as null | (() => void) };
+    (pc.ontrack as (e: unknown) => void)({ receiver, streams: [s], track: t });
+    expect(videos).toEqual([s]);
+    expect(tracks).toEqual([]);
+    expect(receiver.jitterBufferTarget).toBe(200);
+    s.onremovetrack!({} as MediaStreamTrackEvent);
+    expect(videos).toEqual([s, null]);
+  });
+
+  test('empfangener state mit screen setzt remoteScreen und meldet die Änderung', () => {
+    pc.channel.onmessage!({ data: '{"type":"state","muted":false,"screen":true}' });
+    expect(link.remoteScreen).toBe(true);
+    expect(remoteStates).toBe(1);
+  });
+
+  test('der Ton-Sender hat Vorrang', () => {
+    vi.stubGlobal('RTCPeerConnection', FakePC);
+    const audio = { kind: 'audio' } as MediaStreamTrack;
+    const l = new PeerLink({
+      peerId: 'C', polite: false, iceServers: [], localStream: { getAudioTracks: () => [audio] } as unknown as MediaStream,
+      send: () => {}, onTrack: () => {}, onState: () => {}, onRemoteState: () => {},
+    });
+    expect(FakePC.last.audioSender.set.at(-1)!.encodings[0]).toMatchObject({ priority: 'high', networkPriority: 'high' });
+    l.close();
+  });
 });
 
 describe('Kontrollkanal', () => {
