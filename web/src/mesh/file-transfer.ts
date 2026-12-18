@@ -22,6 +22,8 @@ export const MEMORY_WARN = 500 * 1024 * 1024;
 export const MEMORY_MAX = 2 * 1024 ** 3;
 /** Angebote ohne Antwort verfallen nach 10 Minuten. */
 export const OFFER_TTL_MS = 600_000;
+/** Ende: Der Empfänger schließt den Kanal nach genau size Bytes; tut er es nicht, schließt der Absender nach dieser Frist. */
+export const END_WAIT_MS = 30_000;
 /** MIME-Typen, die als Bild ohne Rückfrage in Frage kommen. */
 export const IMAGE_MIMES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 

@@ -1,7 +1,7 @@
 /** Laufende Dateiübertragungen beider Richtungen (Entwurf Dateitransfer, Stufe 1: Empfang im Speicher). */
 import type { FileCtl } from './ctl';
 import {
-  BUFFER_HIGH, BUFFER_LOW, CHUNK, IMAGE_MIMES, OFFER_TTL_MS, SEND_PARALLEL,
+  BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, IMAGE_MIMES, OFFER_TTL_MS, SEND_PARALLEL,
   decideIncoming, memoryVerdict, type PeerBudget,
 } from './file-transfer';
 import { randomBase64url } from '../util/base64url';
@@ -32,7 +32,8 @@ export interface TransferMesh {
 
 /** Zustand je Empfänger; queued = angenommen, wartet auf einen freien Sendeplatz. */
 type OutPeerState = 'waiting' | 'queued' | 'running' | 'done' | 'declined' | 'cancelled' | 'expired';
-type OutPeer = { state: OutPeerState; sent: number; ch: RTCDataChannel | null };
+/** end: Frist, bis der Empfänger nach dem letzten Block schließt. */
+type OutPeer = { state: OutPeerState; sent: number; ch: RTCDataChannel | null; end: unknown };
 type Out = { dir: 'out'; v: TransferView; to: Map<string, OutPeer>; timer: unknown };
 type In = {
   dir: 'in';
@@ -57,8 +58,9 @@ export class Transfers {
   private readonly clearTimer: typeof clearTimeout;
 
   constructor(private readonly o: { mesh: TransferMesh; onChange: (v: TransferView) => void; setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout }) {
-    this.setTimer = o.setTimer ?? setTimeout;
-    this.clearTimer = o.clearTimer ?? clearTimeout;
+    // Gebunden: Als Methode aufgerufen, wirft der Browser sonst „Illegal invocation“ (this wäre Transfers).
+    this.setTimer = o.setTimer ?? setTimeout.bind(globalThis);
+    this.clearTimer = o.clearTimer ?? clearTimeout.bind(globalThis);
   }
 
   /** Liefert die neue Übertragung oder null, wenn kein Empfänger file kann. to = null: alle Fähigen. */
@@ -79,7 +81,7 @@ export class Transfers {
     this.entries.set(id, e);
     for (const p of targets) {
       const ok = this.o.mesh.sendFileCtl(p, { type: 'file-offer', id, name, size: blob.size, mime, priv });
-      e.to.set(p, { state: ok ? 'waiting' : 'cancelled', sent: 0, ch: null });
+      e.to.set(p, { state: ok ? 'waiting' : 'cancelled', sent: 0, ch: null, end: null });
     }
     if ([...e.to.values()].some((t) => t.state === 'waiting')) {
       e.timer = this.setTimer(() => this.expireOut(e), OFFER_TTL_MS);
@@ -170,6 +172,15 @@ export class Transfers {
     e.ch = ch;
     this.stopTimer(e);
     ch.binaryType = 'arraybuffer';
+    // Das Ende bestimmt der Empfänger: Schlösse der Absender, verwürfe Chrome hier noch Ungelesenes.
+    const complete = () => {
+      e.v.blob = new Blob(e.chunks, { type: e.v.mime });
+      this.finishIn(e, 'done');
+    };
+    if (e.v.size === 0) {
+      complete();
+      return;
+    }
     ch.addEventListener('message', (ev) => {
       if (e.v.state !== 'running') return;
       const data = (ev as MessageEvent).data;
@@ -182,16 +193,11 @@ export class Transfers {
       }
       e.chunks.push(data as ArrayBuffer);
       e.v.done += n;
-      this.changed(e);
+      if (e.v.done === e.v.size) complete();
+      else this.changed(e);
     });
     ch.addEventListener('close', () => {
-      if (e.v.state !== 'running') return;
-      if (e.v.done === e.v.size) {
-        e.v.blob = new Blob(e.chunks, { type: e.v.mime });
-        this.finishIn(e, 'done');
-      } else {
-        this.finishIn(e, 'incomplete');
-      }
+      if (e.v.state === 'running') this.finishIn(e, 'incomplete');
     });
   }
 
@@ -224,6 +230,8 @@ export class Transfers {
             this.o.mesh.sendFileCtl(p, { type: 'file-cancel', id: e.v.id });
             t.state = 'cancelled';
           }
+          if (t.end !== null) this.clearTimer(t.end as ReturnType<typeof setTimeout>);
+          t.end = null;
           this.closeChannel(t.ch);
           t.ch = null;
         }
@@ -330,6 +338,8 @@ export class Transfers {
     if (!t || OUT_FINAL.includes(t.state)) return;
     const wasRunning = t.state === 'running';
     t.state = state;
+    if (t.end !== null) this.clearTimer(t.end as ReturnType<typeof setTimeout>);
+    t.end = null;
     this.closeChannel(t.ch);
     t.ch = null;
     if (![...e.to.values()].some((x) => x.state === 'waiting')) this.stopTimer(e);
@@ -373,9 +383,10 @@ export class Transfers {
     t.ch = ch;
     ch.bufferedAmountLowThreshold = BUFFER_LOW;
     ch.addEventListener('close', () => {
-      // Von der Gegenseite oder durch Verbindungsverlust geschlossen, bevor alles raus war.
+      // Nach dem letzten Block schließt der Empfänger: fertig. Vorher: von der Gegenseite oder durch Verbindungsverlust.
       if (t.ch !== ch || t.state !== 'running') return;
-      this.endOut(e, peerId, 'cancelled');
+      // Alles übergeben (bei 0 Byte sofort): fertig, auch wenn der Empfänger schon vor „open“ schließt.
+      this.endOut(e, peerId, t.sent === e.v.size ? 'done' : 'cancelled');
       this.updateOut(e);
     });
     const go = () => {
@@ -408,20 +419,14 @@ export class Transfers {
       t.sent += buf.byteLength;
       this.updateOut(e);
     }
-    // Erst schließen, wenn der Puffer leer ist, damit kein Rest verloren geht.
-    if (ch.bufferedAmount > 0) {
-      ch.bufferedAmountLowThreshold = 0;
-      while (ch.bufferedAmount > 0) {
-        await this.bufferLow(ch);
-        if (!live()) return;
-      }
-    }
     if (!live()) return;
-    t.state = 'done';
-    t.ch = null;
-    ch.close();
-    this.updateOut(e);
-    this.pump(peerId);
+    // Alles ist im Puffer: Jetzt schließt der Empfänger, sobald er size Bytes hat. Sonst nach der Frist selbst.
+    t.end = this.setTimer(() => {
+      t.end = null;
+      if (!live()) return;
+      this.endOut(e, peerId, 'done');
+      this.updateOut(e);
+    }, END_WAIT_MS);
   }
 
   /** Wartet auf bufferedamountlow oder das Ende des Kanals. */

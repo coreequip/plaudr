@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { Transfers, type TransferMesh, type TransferView } from './transfers';
 import type { FileCtl } from './ctl';
-import { BUFFER_HIGH, BUFFER_LOW, CHUNK, MEMORY_MAX, OFFER_TTL_MS } from './file-transfer';
+import { BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, MEMORY_MAX, OFFER_TTL_MS } from './file-transfer';
 
 /** Fake-Uhr für setTimer/clearTimer, gemeinsam für alle Knoten. */
 class Clock {
@@ -59,6 +59,8 @@ class FakeChannel extends EventTarget {
     this.bufferedAmount = 0;
     this.readyState = 'closed';
     const r = this.remote;
+    // Wie Chrome: Was die Gegenseite noch nicht gelesen hat, geht beim Schließen verloren.
+    if (r && r.readyState === 'open') r.readyState = 'closing';
     queueMicrotask(() => {
       this.dispatchEvent(new Event('close'));
       if (r && r.readyState !== 'closed') {
@@ -236,6 +238,36 @@ describe('Transfers', () => {
     b.t.accept(w.id);
     await settle();
     expect(b.last(w.id)!.state).toBe('declined');
+  });
+
+  test('Ende: der Empfänger schließt nach genau size Bytes, nicht der Absender', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const v = a.t.send(zip(2 * CHUNK + 3), 'x.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    await settle();
+    expect(b.last(v.id)).toMatchObject({ state: 'done', done: 2 * CHUNK + 3 });
+    expect(a.last(v.id)!.state).toBe('done');
+    // Der Empfänger hat geschlossen; schlösse der Absender zuerst, gingen die Blöcke verloren (Fake wie Chrome).
+    expect(a.channels[0].ch.remote!.closeCalls).toBe(1);
+  });
+
+  test('Ende: schließt der Empfänger nicht, schließt der Absender nach END_WAIT_MS', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const v = a.t.send(zip(10), 'x.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    b.t.onFileChannel = () => {};
+    await settle();
+    expect(a.last(v.id)!.state).toBe('running');
+    net.clock.advance(END_WAIT_MS);
+    await settle();
+    expect(a.last(v.id)!.state).toBe('done');
+    expect(a.channels[0].ch.closeCalls).toBe(1);
   });
 
   test('0 Byte werden fertig, nicht unvollständig', async () => {
