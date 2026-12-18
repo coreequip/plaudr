@@ -113,8 +113,9 @@ Alles im bestehenden Chat (`ui/chat.ts`, Tab „Nachrichten“), keine neue Ansi
 ```
 
 - Chat-Zeile: Büroklammer links vom Empfänger-Symbol öffnet den Dateidialog (mehrfach).
-- Einfügen (`paste`) im Textfeld: enthält die Zwischenablage Dateien/Bilder, werden sie gesendet und der
-  Text-Einfügen-Standard unterdrückt; reiner Text verhält sich wie bisher.
+- Einfügen (`paste`) im Textfeld: enthält die Zwischenablage nur Dateien/Bilder, werden sie gesendet und der
+  Text-Einfügen-Standard unterdrückt; ist auch Text darin (etwa aus einer Webseite kopiert), wird nur der Text
+  eingefügt und nichts gesendet; reiner Text verhält sich wie bisher.
 - Ziehen auf den Chat-Bereich zeigt eine Ablage-Fläche „Hier ablegen zum Senden“.
 - Eingefügte Bilder ohne Namen heißen `bild-JJJJ-MM-TT-HHMMSS.png`.
 - Großansicht: einfache Überlagerung mit dem Bild, Schließen per Klick/Escape, „Speichern“.

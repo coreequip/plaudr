@@ -332,16 +332,24 @@ Tauri 3 ist zum Stand der Spec Alpha; Umstieg erst nach dem stabilen Release.
 
 ## 10. Phase 2: Dateitransfer
 
-Direkt nach dem MVP. Nur zwischen gerade verbundenen Teilnehmern, über WebRTC.
+Entwurf und Entscheidungen: `docs/superpowers/specs/2026-12-18-dateitransfer-design.md`.
+Nur zwischen gerade verbundenen Teilnehmern, über WebRTC. Stand: Stufe 1 umgesetzt, Stufe 2 offen.
 
-- Angebot über `ctl`: `{type: "file-offer", id, name, size, mime}` an einen oder mehrere
-  Peers; Empfänger bestätigt oder lehnt ab.
-- Pro Transfer und Peer ein eigener DataChannel `file:<id>` (geordnet, zuverlässig),
-  Blöcke zu 64 KB, Gegendruck über `bufferedAmountLowThreshold`.
-- Prüfsumme SHA-256 am Ende (inkrementell, da WebCrypto nicht streamt: per WASM-Hash).
-- Empfang: Desktop schreibt direkt in den Download-Ordner; Browser per File System Access
-  API (Chromium) als Stream, sonst Blob im Speicher mit Warnung ab 500 MB.
-- Fortschritt, Abbruch beidseitig; kein Fortsetzen nach Verbindungsabbruch im ersten Schritt.
+- Fähigkeit `file` im `hello` (`caps: ['screen', 'file']`); ältere Versionen bekommen nichts und
+  werden dem Absender genannt.
+- Angebot über `ctl`: `{type: "file-offer", id, name, size, mime, priv}` an einen oder alle Peers;
+  Antwort `file-accept` oder `file-cancel` (auch Abbruch, beide Richtungen).
+- Pro Transfer und Peer ein eigener DataChannel `file:<id>` (geordnet, zuverlässig, `very-low`),
+  Blöcke zu 64 KB, Gegendruck über `bufferedAmountLowThreshold`. Der Empfänger schließt nach genau
+  `size` Bytes; mehr = Abbruch, weniger = „unvollständig“.
+- Keine Prüfsumme: SHA-256 gestrichen, Begründung im Entwurf („Warum keine Prüfsumme“).
+- Bilder (PNG, JPEG, GIF, WebP) bis 10 MB ohne Rückfrage mit Vorschau im Chat, alles andere mit
+  „Annehmen“ / „Ablehnen“. Einfügen (Strg/Cmd+V), Büroklammer, Ablegen auf den Chat.
+- **Stufe 1 (umgesetzt):** Empfang im Speicher, Warnung ab 500 MB, gesperrt ab 2 GB; „Speichern“
+  per Download bzw. Dialog in der App. Fortschritt, Abbruch beidseitig, nichts bleibt nach dem Verlassen.
+- **Stufe 2 (offen):** Empfang direkt auf die Platte (App: Download-Ordner, Chromium: Speichern-Dialog
+  als Stream), damit Dateien über 2 GB gehen.
+- Kein Fortsetzen nach Verbindungsabbruch.
 - Verschlüsselung: DTLS des DataChannels, an die Identität gebunden wie bei Audio.
 
 ## 11. Meilensteine
@@ -355,7 +363,7 @@ Direkt nach dem MVP. Nur zwischen gerade verbundenen Teilnehmern, über WebRTC.
 | M4 | Tauri Windows + macOS, globale PTT-Taste, Tray | Installer für beide Plattformen (CI baut beide; Handproben offen) |
 | M5 | GitHub Pages, CSP, PWA | `plaudr.room.ws` live |
 | M6 | Kleine Punkte aus dem Praxistest (Abschnitt 14.1 bis 14.4) | globale Stummtaste, AFK, Töne und Kurznachrichten in Browser und App |
-| P2 | Dateitransfer | Datei > 1 GB zwischen Browser und Desktop übertragen |
+| P2 | Dateitransfer (Abschnitt 10); Stufe 1 umgesetzt, Stufe 2 offen | Datei > 1 GB zwischen Browser und Desktop übertragen |
 | P3 | Bildschirmfreigabe aus roomshare (Abschnitt 14.5) | Bildschirm von Browser und App im laufenden Gespräch geteilt |
 
 ## 12. Tests
@@ -463,6 +471,6 @@ Ursprüngliche Notiz:
   Bandbreite im Mesh bei 3 bis 4 Teilnehmern, Übernahme von Code oder nur der Bedienung aus
   roomshare.
 
-### 14.6 Dateitransfer · groß (P2)
+### 14.6 Dateitransfer · groß (P2) · Stufe 1 umgesetzt
 
 Entwurf steht in Abschnitt 10.
