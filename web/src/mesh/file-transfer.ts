@@ -72,21 +72,61 @@ export function pastedName(d: Date, mime: string): string {
   return `bild-${stamp}.${extFor(mime) ?? 'png'}`;
 }
 
-/** Längster erlaubter Dateiname (gängige Dateisysteme). */
-const NAME_MAX = 255;
+/**
+ * Höchstlänge eines Namens in UTF-8-Bytes. Dateisysteme erlauben 255; der Rest bleibt für „ (999).part“
+ * (numberedName und das Teil-Ziel im Download-Ordner).
+ */
+const NAME_MAX_BYTES = 200;
+/** Längere letzte Endungen gelten beim Kürzen nicht als Endung. */
+const EXT_MAX_BYTES = 16;
+/** Gerätenamen unter Windows, auch mit Endung („nul.txt“). */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
+const utf8 = new TextEncoder();
+const byteLength = (s: string) => utf8.encode(s).length;
+
+/** Kürzt auf höchstens max Bytes UTF-8, ohne ein Zeichen zu teilen. */
+function cutBytes(s: string, max: number): string {
+  let out = '';
+  let used = 0;
+  for (const c of s) {
+    const n = byteLength(c);
+    if (used + n > max) break;
+    out += c;
+    used += n;
+  }
+  return out;
+}
+
+/** Ohne Punkte und Leerzeichen am Ende (Windows verwirft sie stillschweigend). */
+const trimEnd = (s: string) => s.replace(/[. ]+$/, '');
 
 /**
- * Dateiname vom Gegenüber, bereinigt für Anzeige und Speichern: nur der letzte Pfadteil, ohne Steuer- und
- * Richtungszeichen (sonst täuscht etwa U+202E eine andere Endung vor), ohne führende Punkte; leer → „datei“.
+ * Dateiname vom Gegenüber, bereinigt für Anzeige und Speichern auf allen Plattformen: nur der letzte Pfadteil,
+ * ohne Steuer- und Richtungszeichen (sonst täuscht etwa U+202E eine andere Endung vor), ohne führende Punkte,
+ * ohne Punkte und Leerzeichen am Ende, `: < > " | ? *` als „_“, Windows-Gerätenamen mit „_“ davor, höchstens
+ * NAME_MAX_BYTES Bytes (gekürzt wird vor der letzten Endung); leer → „datei“.
  */
 export function safeName(name: string): string {
   const last = name.split(/[/\\]/).pop() ?? '';
-  const clean = last
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-    .trim()
-    .replace(/^\.+/, '')
-    .trim();
-  return [...clean].slice(0, NAME_MAX).join('') || 'datei';
+  let clean = trimEnd(
+    last
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+      .replace(/[:<>"|?*]/g, '_')
+      .trim()
+      .replace(/^\.+/, '')
+      .trim(),
+  );
+  if (!clean) return 'datei';
+  if (DEVICE_NAME.test(clean)) clean = `_${clean}`;
+  if (byteLength(clean) <= NAME_MAX_BYTES) return clean;
+  const dot = clean.lastIndexOf('.');
+  const ext = dot > 0 ? clean.slice(dot) : '';
+  if (ext && byteLength(ext) <= EXT_MAX_BYTES) {
+    const stem = cutBytes(clean.slice(0, dot), NAME_MAX_BYTES - byteLength(ext));
+    return trimEnd(stem) ? stem + ext : 'datei' + ext;
+  }
+  return trimEnd(cutBytes(clean, NAME_MAX_BYTES)) || 'datei';
 }
 
 /** Name für den n-ten Versuch bei Kollision: „ (n)“ vor der letzten Endung; n ≤ 1 → unverändert. */
