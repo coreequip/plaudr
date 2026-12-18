@@ -97,9 +97,11 @@ test('Datei: B nimmt an und speichert, C lehnt ab', async ({ browser }) => {
 
 test('Abbruch während der Übertragung', async ({ browser }) => {
   const { pages: [a, b] } = await room(browser, 'dateiabbruch', ['Anna', 'Bert']);
-  await a.setInputFiles('#chat-file', bigFile('gross.bin', 50 * MB));
+  // Groß genug, dass sie auch auf einer schnellen Maschine beim Klick noch läuft.
+  await a.setInputFiles('#chat-file', bigFile('gross.bin', 200 * MB));
   await act(b, 'Annehmen').click();
   await expect(entries(a)).toHaveAttribute('data-state', 'running', { timeout: 15_000 });
+  await expect(entries(b)).toHaveAttribute('data-state', 'running', { timeout: 15_000 });
   await act(a, 'Abbrechen').click();
   await expect(entries(a)).toHaveAttribute('data-state', 'cancelled');
   await expect(entries(b)).toHaveAttribute('data-state', 'cancelled', { timeout: 15_000 });
@@ -129,8 +131,8 @@ test('ältere Version ohne file: bekommt nichts, Absender sieht Hinweis', async 
 
   await sendFile(a, 'a.bin', 1024);
   await expect(a.locator('#chat-list .msg-notice')).toHaveText('Bert bekommt keine Dateien (ältere Version)');
+  // Cems Angebot ging zugleich raus: Hätte Bert eins bekommen, stünde es jetzt da.
   await expect(entries(c)).toHaveAttribute('data-state', 'offered');
-  await b.waitForTimeout(1000);
   await expect(entries(b)).toHaveCount(0);
 
   // Nur noch Bert im Raum: Die Datei kann niemand empfangen, der Hinweis kommt nicht noch einmal.
@@ -159,8 +161,31 @@ test('Zwischenablage mit Text und Bild: Text landet im Feld, kein Eintrag', asyn
   await a.locator('#chat-text').focus();
   await a.keyboard.press('ControlOrMeta+V');
   await expect(a.locator('#chat-text')).toHaveValue('Hallo Bild');
-  await b.waitForTimeout(1000);
+  // Gesendet wird synchron im paste-Handler: ohne Eintrag bei A ging nichts raus.
   for (const p of [a, b]) await expect(entries(p)).toHaveCount(0);
+});
+
+test('Bild mit URL als Text (wie Safari/Firefox): Bild wird gesendet', async ({ browser }) => {
+  const h = roomHash('dateiurl');
+  const opts = { permissions: ['microphone', 'clipboard-read', 'clipboard-write'] };
+  const a = await openIn(await newContext(browser, opts), h);
+  const b = await open(browser, h);
+  await join(a, 'Anna');
+  await join(b, 'Bert');
+  await expectMesh([a, b], 1);
+
+  await a.evaluate(async (b64) => {
+    const png = new Blob([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], { type: 'image/png' });
+    const url = new Blob(['https://example.org/bilder/katze.png'], { type: 'text/plain' });
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': url, 'image/png': png })]);
+  }, PNG_1X1);
+  await a.locator('#chat-text').focus();
+  await a.keyboard.press('ControlOrMeta+V');
+  const img = b.locator('#chat-list img.file-preview');
+  await expect(img).toBeVisible({ timeout: 10_000 });
+  expect(await img.evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(entries(a)).toHaveCount(1);
+  await expect(a.locator('#chat-text')).toHaveValue('');
 });
 
 test('nicht dekodierbares Bild: Dateieintrag mit Speichern statt Vorschau', async ({ browser }) => {
@@ -172,17 +197,20 @@ test('nicht dekodierbares Bild: Dateieintrag mit Speichern statt Vorschau', asyn
   await expect(entries(b)).toHaveAttribute('data-state', 'done', { timeout: 15_000 });
   await expect(act(b, 'Speichern')).toBeVisible();
   await expect(entries(b).locator('.file-row')).toContainText('kaputt.png');
-  await b.waitForTimeout(500);
+  await expect(entries(b)).toHaveAttribute('data-preview', 'none');
+  await expect(entries(b).locator('.file-row')).toBeVisible();
   await expect(b.locator('#chat-list img.file-preview')).toHaveCount(0);
 });
 
 test('Ton läuft während einer großen Übertragung weiter', async ({ browser }) => {
   const { pages: [a, b, c] } = await room(browser, 'dateiton', ['Anna', 'Bert', 'Cem']);
-  await a.setInputFiles('#chat-file', bigFile('gross.bin', 50 * MB));
+  await a.setInputFiles('#chat-file', bigFile('gross.bin', 200 * MB));
   await act(b, 'Annehmen').click();
   await act(c, 'Annehmen').click();
-  await expect(entries(a)).toHaveAttribute('data-state', 'running', { timeout: 15_000 });
+  for (const p of [b, c]) await expect(entries(p)).toHaveAttribute('data-state', 'running', { timeout: 15_000 });
   await expectAudioFlows([a, b, c]);
+  // Gemessen wurde während der Übertragung, nicht danach.
+  expect(await entries(a).getAttribute('data-state')).toBe('running');
   for (const p of [b, c]) await expect(entries(p)).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   await expect(entries(a)).toHaveAttribute('data-state', 'done', { timeout: 15_000 });
 });
