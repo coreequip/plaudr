@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { Transfers, type TransferMesh, type TransferView } from './transfers';
 import type { FileCtl } from './ctl';
 import { BUFFER_HIGH, BUFFER_LOW, CHUNK, MEMORY_MAX, OFFER_TTL_MS } from './file-transfer';
@@ -95,6 +95,8 @@ class Node {
   ctl: { to: string; m: FileCtl }[] = [];
   channels: { to: string; ch: FakeChannel }[] = [];
   hold = false;
+  /** Nächste Aufrufe von openFileChannel scheitern: null liefern oder werfen. */
+  openFail: ('null' | 'throw')[] = [];
   t: Transfers;
   constructor(readonly net: Net, readonly id: string, public fileCapable: boolean) {
     const mesh: TransferMesh = {
@@ -108,6 +110,9 @@ class Node {
         return true;
       },
       openFileChannel: (peerId, id) => {
+        const fail = this.openFail.shift();
+        if (fail === 'null') return null;
+        if (fail === 'throw') throw new DOMException('pc zu', 'InvalidStateError');
         const peer = net.nodes.get(peerId);
         if (!peer) return null;
         const local = new FakeChannel(`file:${id}`);
@@ -403,6 +408,92 @@ describe('Transfers', () => {
     await settle();
     expect(b.last(v.id)!.state).toBe('expired');
     expect(a.channels).toHaveLength(0);
+  });
+
+  test('openFileChannel liefert null oder wirft: Übertragung cancelled, die nächste in der Schlange startet', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const net = new Net();
+      const a = net.add('a');
+      const b = net.add('b');
+      a.hold = true;
+      a.openFail = ['null', 'throw'];
+      const ids = [1, 2, 3, 4, 5].map((i) => a.t.send(zip(10), `${i}.zip`, 'b')!.id);
+      await settle();
+      for (const id of ids) b.t.accept(id);
+      await settle();
+      expect(ids.map((id) => a.last(id)!.state)).toEqual(['cancelled', 'cancelled', 'running', 'running', 'running']);
+      expect(a.channels.map((c) => c.ch.label)).toEqual(ids.slice(2).map((id) => `file:${id}`));
+      expect(a.sentCtl('file-cancel').map((c) => c.m.id)).toEqual(ids.slice(0, 2));
+      expect(b.last(ids[0])!.state).toBe('cancelled');
+      expect(b.last(ids[1])!.state).toBe('cancelled');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('Datenkanal');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('Empfänger: kommt nach der Annahme kein Kanal, verfällt die Übertragung und gibt das Budget frei', () => {
+    const net = new Net();
+    const b = net.add('b');
+    const offer = (id: string, mime = 'image/png') =>
+      b.t.onFileCtl('a', { type: 'file-offer', id, name: `${id}.png`, size: 10, mime, priv: false });
+    offer('i1');
+    offer('i2');
+    offer('i3');
+    expect(['i1', 'i2', 'i3'].map((id) => b.last(id)!.state)).toEqual(['running', 'running', 'offered']);
+    b.t.onFileChannel('a', 'i2', loneChannel('i2') as unknown as RTCDataChannel);
+    net.clock.advance(OFFER_TTL_MS - 1);
+    expect(b.last('i1')!.state).toBe('running');
+    net.clock.advance(1);
+    expect(b.last('i1')!.state).toBe('expired');
+    expect(b.last('i2')!.state).toBe('running');
+    expect(b.last('i3')!.state).toBe('expired');
+    expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: 'i1' } }]);
+    offer('i4');
+    expect(b.last('i4')).toMatchObject({ state: 'running', auto: true });
+
+    offer('z1', 'application/zip');
+    b.t.accept('z1');
+    expect(b.last('z1')!.state).toBe('running');
+    net.clock.advance(OFFER_TTL_MS);
+    expect(b.last('z1')!.state).toBe('expired');
+    expect(b.last('i2')!.state).toBe('running');
+  });
+
+  test('spätes file-accept nach Verfall wird mit file-cancel beantwortet', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    net.add('b');
+    const v = a.t.send(zip(10), 'x.zip', 'b')!;
+    await settle();
+    net.clock.advance(OFFER_TTL_MS);
+    expect(a.last(v.id)!.state).toBe('expired');
+    a.t.onFileCtl('b', { type: 'file-accept', id: v.id });
+    expect(a.sentCtl('file-cancel')).toEqual([{ to: 'b', m: { type: 'file-cancel', id: v.id } }]);
+    expect(a.channels).toHaveLength(0);
+    expect(a.last(v.id)!.state).toBe('expired');
+  });
+
+  test('file-cancel/file-accept vom falschen Peer wird ignoriert', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const v = a.t.send(zip(10), 'x.zip', 'b')!;
+    await settle();
+    a.t.onFileCtl('z', { type: 'file-cancel', id: v.id });
+    a.t.onFileCtl('z', { type: 'file-accept', id: v.id });
+    await settle();
+    expect(a.last(v.id)!.state).toBe('waiting');
+    expect(a.channels).toHaveLength(0);
+    b.t.onFileCtl('z', { type: 'file-cancel', id: v.id });
+    b.t.onFileCtl('z', { type: 'file-accept', id: v.id });
+    expect(b.last(v.id)!.state).toBe('offered');
+    b.t.accept(v.id);
+    await settle();
+    expect(b.last(v.id)!.state).toBe('done');
+    expect(a.last(v.id)!.state).toBe('done');
   });
 
   test('Kanal zu unbekannter id wird geschlossen', () => {

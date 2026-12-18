@@ -97,6 +97,7 @@ export class Transfers {
       return;
     }
     e.v.state = 'running';
+    this.awaitChannel(e);
     this.changed(e);
   }
 
@@ -167,6 +168,7 @@ export class Transfers {
       return;
     }
     e.ch = ch;
+    this.stopTimer(e);
     ch.binaryType = 'arraybuffer';
     ch.addEventListener('message', (ev) => {
       if (e.v.state !== 'running') return;
@@ -268,6 +270,7 @@ export class Transfers {
         return;
       }
       e.v.state = 'running';
+      this.awaitChannel(e);
     } else {
       e.open = true;
       b.openOffers++;
@@ -277,6 +280,16 @@ export class Transfers {
       }, OFFER_TTL_MS);
     }
     this.changed(e);
+  }
+
+  /** Nach der Annahme: Kommt kein Kanal, verfällt die Übertragung und gibt das Budget frei. */
+  private awaitChannel(e: In): void {
+    e.timer = this.setTimer(() => {
+      e.timer = null;
+      if (e.v.state !== 'running' || e.ch) return;
+      this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id: e.v.id });
+      this.finishIn(e, 'expired');
+    }, OFFER_TTL_MS);
   }
 
   private releaseOffer(e: In): void {
@@ -333,21 +346,28 @@ export class Transfers {
       if (s === 'running') running++;
       else if (s === 'queued') queued.push(e);
     }
+    // Ein Fehlstart belegt keinen Platz; die nächste aus der Schlange rückt nach.
     for (const e of queued) {
       if (running >= SEND_PARALLEL) break;
-      running++;
-      this.start(e, peerId);
+      if (this.start(e, peerId)) running++;
     }
   }
 
-  private start(e: Out, peerId: string): void {
+  /** true, wenn die Übertragung läuft; false, wenn kein Kanal zu bekommen war (dann cancelled). */
+  private start(e: Out, peerId: string): boolean {
     const t = e.to.get(peerId)!;
-    const ch = this.o.mesh.openFileChannel(peerId, e.v.id);
+    let ch: RTCDataChannel | null = null;
+    try {
+      ch = this.o.mesh.openFileChannel(peerId, e.v.id);
+    } catch (err) {
+      // z. B. InvalidStateError, wenn die Verbindung schon zu ist
+      console.warn('[plaudr] Datenkanal für Datei nicht zu öffnen', err);
+    }
     if (!ch) {
       this.o.mesh.sendFileCtl(peerId, { type: 'file-cancel', id: e.v.id });
       t.state = 'cancelled';
       this.updateOut(e);
-      return;
+      return false;
     }
     t.state = 'running';
     t.ch = ch;
@@ -370,6 +390,7 @@ export class Transfers {
     if (ch.readyState === 'open') go();
     else ch.addEventListener('open', go, { once: true });
     this.updateOut(e);
+    return true;
   }
 
   private async pushData(e: Out, peerId: string, t: OutPeer, ch: RTCDataChannel): Promise<void> {
