@@ -171,4 +171,23 @@ describe('Web: Speichern-Dialog', () => {
     expect(writable.abort).toHaveBeenCalled();
     await expect(sink.abort()).resolves.toBeUndefined();
   });
+
+  test('openSink: abort entfernt die im Dialog angelegte Datei, wo remove() da ist; Fehler darin werfen nicht', async () => {
+    const writable = { write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) };
+    const handle = { name: 'a.zip', createWritable: async () => writable, remove: vi.fn(async () => {}) };
+    vi.stubGlobal('window', { showSaveFilePicker: async () => handle });
+    const { webPlatform } = await import('./web');
+    const sink = (await webPlatform().openSink!('a.zip', 10))!;
+    await sink.abort();
+    expect(writable.abort).toHaveBeenCalled();
+    expect(handle.remove).toHaveBeenCalledTimes(1);
+
+    handle.remove.mockRejectedValueOnce(new Error('weg'));
+    const again = (await webPlatform().openSink!('a.zip', 10))!;
+    await expect(again.abort()).resolves.toBeUndefined();
+
+    const done = (await webPlatform().openSink!('a.zip', 10))!;
+    await done.close();
+    expect(handle.remove).toHaveBeenCalledTimes(2);
+  });
 });

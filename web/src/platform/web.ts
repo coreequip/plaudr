@@ -10,6 +10,8 @@ interface WritableFile {
 interface SaveFileHandle {
   readonly name: string;
   createWritable(): Promise<WritableFile>;
+  /** Nicht in jedem Chromium: löscht die im Dialog angelegte (leere) Datei. */
+  remove?(): Promise<void>;
 }
 type SaveFilePicker = (opts: { suggestedName: string }) => Promise<SaveFileHandle>;
 
@@ -23,6 +25,15 @@ async function pickerSink(picker: SaveFilePicker, fileName: string): Promise<Fil
     throw err;
   }
   const writable = await handle.createWritable();
+  // Der Dialog legt die Datei schon leer an: beim Verwerfen auch sie entfernen, wo der Browser das kann.
+  const discard = async () => {
+    await writable.abort().catch(() => {});
+    try {
+      await handle.remove?.();
+    } catch {
+      // bleibt eben liegen
+    }
+  };
   return {
     label: handle.name,
     write: (chunk) => writable.write(chunk),
@@ -30,11 +41,11 @@ async function pickerSink(picker: SaveFilePicker, fileName: string): Promise<Fil
       try {
         await writable.close();
       } catch (err) {
-        await writable.abort().catch(() => {});
+        await discard();
         throw err;
       }
     },
-    abort: () => writable.abort().catch(() => {}),
+    abort: discard,
   };
 }
 
