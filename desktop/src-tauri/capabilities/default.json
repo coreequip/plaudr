@@ -22,6 +22,7 @@
     "dialog:allow-save",
     "dialog:allow-open",
     "fs:allow-write-text-file",
+    "fs:allow-write-file",
     "fs:allow-read-text-file",
     {
       "identifier": "opener:allow-open-url",

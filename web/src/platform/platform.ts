@@ -50,6 +50,8 @@ export interface Platform {
   readonly os: 'mac' | 'windows' | 'other';
   /** false = abgebrochen. */
   saveText(fileName: string, text: string): Promise<boolean>;
+  /** Speichert beliebige Bytes unter dem Namen; false = abgebrochen. */
+  saveBlob(fileName: string, blob: Blob): Promise<boolean>;
   openText(accept: string[]): Promise<{ name: string; text: string } | null>;
   /** Wird bei jedem Wechsel des App-Zustands aufgerufen (Tray, globale Taste). Im Browser leer. */
   update(s: AppState): void;

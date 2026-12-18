@@ -5,7 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as autostartEnabled } from '@tauri-apps/plugin-autostart';
 import { getCurrent as currentLinks, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { readTextFile, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { openUrl as openInBrowser } from '@tauri-apps/plugin-opener';
 import { register, unregister } from '@tauri-apps/plugin-global-shortcut';
 import { exit, relaunch } from '@tauri-apps/plugin-process';
@@ -52,6 +52,14 @@ const autostart: Autostart = {
   isEnabled: () => autostartEnabled(),
   set: (on) => (on ? enableAutostart() : disableAutostart()),
 };
+
+/** Fragt nach dem Ziel (ohne Filter, der Name ist nur der Vorschlag) und schreibt die Bytes; false = abgebrochen. */
+export async function saveBlobDialog(fileName: string, blob: Blob): Promise<boolean> {
+  const path = await saveDialog({ defaultPath: fileName });
+  if (!path) return false;
+  await writeFile(path, new Uint8Array(await blob.arrayBuffer()));
+  return true;
+}
 
 /** Dateiname am Ende eines Pfads (macOS „/“, Windows „\\“). */
 const baseName = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
@@ -291,6 +299,7 @@ export function desktopPlatform(actions: AppActions): Platform {
       await writeTextFile(path, text);
       return true;
     },
+    saveBlob: saveBlobDialog,
     async openText(accept) {
       const extensions = accept.map((a) => a.replace(/^\./, ''));
       const path = await openDialog({ multiple: false, directory: false, filters: [{ name: BACKUP_FILTER, extensions }] });

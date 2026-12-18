@@ -14,6 +14,15 @@ export function webPlatform(): Platform {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return true;
     },
+    async saveBlob(fileName, blob) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    },
     // Nur für Aufrufer ohne sichtbares Dateifeld; die Sicherungskarte im Browser liest #restore-file selbst.
     openText(accept) {
       return new Promise((resolve) => {
