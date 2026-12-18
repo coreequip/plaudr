@@ -66,6 +66,9 @@ describe('Dateitransfer-Regeln', () => {
     expect(safeName('lpt9')).toBe('_lpt9');
     expect(safeName('console.txt')).toBe('console.txt');
     expect(safeName('com0.txt')).toBe('com0.txt');
+    expect(safeName('nul .txt')).toBe('_nul .txt');
+    expect(safeName('CON  .log')).toBe('_CON  .log');
+    expect(safeName('con x.txt')).toBe('con x.txt');
   });
   test('Punkt und Leerzeichen am Ende entfallen', () => {
     expect(safeName('bericht.pdf. . ')).toBe('bericht.pdf');

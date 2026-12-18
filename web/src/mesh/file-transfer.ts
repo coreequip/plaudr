@@ -85,8 +85,8 @@ export function pastedName(d: Date, mime: string): string {
 const NAME_MAX_BYTES = 200;
 /** Längere letzte Endungen gelten beim Kürzen nicht als Endung. */
 const EXT_MAX_BYTES = 16;
-/** Gerätenamen unter Windows, auch mit Endung („nul.txt“). */
-const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+/** Gerätenamen unter Windows, auch mit Endung („nul.txt“) und mit Leerzeichen davor („nul .txt“). */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i;
 
 const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
