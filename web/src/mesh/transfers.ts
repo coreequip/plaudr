@@ -385,8 +385,8 @@ export class Transfers {
     ch.addEventListener('close', () => {
       // Nach dem letzten Block schließt der Empfänger: fertig. Vorher: von der Gegenseite oder durch Verbindungsverlust.
       if (t.ch !== ch || t.state !== 'running') return;
-      // Alles übergeben (bei 0 Byte sofort): fertig, auch wenn der Empfänger schon vor „open“ schließt.
-      this.endOut(e, peerId, t.sent === e.v.size ? 'done' : 'cancelled');
+      // Alles übergeben und raus (bei 0 Byte sofort): fertig, auch wenn der Empfänger schon vor „open“ schließt.
+      this.endOut(e, peerId, t.sent === e.v.size && ch.bufferedAmount === 0 ? 'done' : 'cancelled');
       this.updateOut(e);
     });
     const go = () => {
@@ -419,8 +419,16 @@ export class Transfers {
       t.sent += buf.byteLength;
       this.updateOut(e);
     }
+    // Erst wenn der Puffer leer ist, läuft die Frist: Auf langsamen Wegen dauert das Leeren selbst länger.
+    if (ch.bufferedAmount > 0) {
+      ch.bufferedAmountLowThreshold = 0;
+      while (ch.bufferedAmount > 0) {
+        await this.bufferLow(ch);
+        if (!live()) return;
+      }
+    }
     if (!live()) return;
-    // Alles ist im Puffer: Jetzt schließt der Empfänger, sobald er size Bytes hat. Sonst nach der Frist selbst.
+    // Alles ist raus: Jetzt schließt der Empfänger, sobald er size Bytes hat. Sonst nach der Frist selbst.
     t.end = this.setTimer(() => {
       t.end = null;
       if (!live()) return;

@@ -83,7 +83,7 @@ const FINAL = ['done', 'declined', 'cancelled', 'incomplete', 'expired'];
 /** Großansicht: ein gemeinsames Element; schließt per Klick daneben oder Escape. */
 let closeLightbox: (() => void) | null = null;
 let lightboxGuard = false;
-function showLightbox(url: string, save: () => void): void {
+function showLightbox(url: string, save: () => void, from: HTMLElement): void {
   const box = document.getElementById('chat-lightbox') as HTMLElement;
   const img = box.querySelector('img') as HTMLImageElement;
   const btn = box.querySelector('button') as HTMLButtonElement;
@@ -91,6 +91,8 @@ function showLightbox(url: string, save: () => void): void {
     box.hidden = true;
     img.removeAttribute('src');
     closeLightbox = null;
+    // Zurück zum Vorschaubild, sofern es noch im Verlauf steht.
+    if (from.isConnected) from.focus();
   };
   if (!lightboxGuard) {
     lightboxGuard = true;
@@ -161,7 +163,13 @@ export function fileEntries(o: {
       () => {
         if (disposed || e.url !== url) return;
         e.decoded = true;
-        img.onclick = () => showLightbox(url, () => saveEntry(e));
+        img.tabIndex = 0;
+        img.onclick = () => showLightbox(url, () => saveEntry(e), img);
+        img.onkeydown = (k) => {
+          if (k.key !== 'Enter' && k.key !== ' ') return;
+          k.preventDefault();
+          showLightbox(url, () => saveEntry(e), img);
+        };
         e.preview.replaceChildren(img);
         e.preview.hidden = false;
         e.file.hidden = true;

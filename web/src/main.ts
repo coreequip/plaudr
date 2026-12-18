@@ -526,7 +526,8 @@ async function join(secret: string): Promise<void> {
       report(false);
       callActions = null;
       stopOwnShare();
-      // Flüchtig: laufende Übertragungen abbrechen, Blobs und Vorschauen freigeben.
+      // Flüchtig: laufende Übertragungen abbrechen, Blobs und Vorschauen freigeben. Die Einträge bleiben, wie sie
+      // sind: Nach dem Verlassen wechselt immer die Seite (Fenster, Tray) oder die App endet.
       transfers.dispose();
       chat.dispose();
       // Der Ton soll zu Ende klingen, bevor die Seite wechselt oder die App beendet wird.

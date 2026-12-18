@@ -60,10 +60,14 @@ Gewählt: 1, weil das Bild-Einfügen in Stufe 1 schon nutzbar ist und es nur ein
   beide Richtungen (Ablehnen, Abbruch während der Übertragung, Absender bricht ab).
 - **Daten:** Nach `file-accept` öffnet der **Absender** einen DataChannel `file:<id>` (geordnet, zuverlässig,
   nicht ausgehandelt). Er schickt Blöcke zu 64 KB als ArrayBuffer, Gegendruck über `bufferedAmountLowThreshold`
-  (Schwelle 1 MB, höchstens 4 MB im Puffer), dann schließt er den Kanal. Kanäle mit Namen, zu dem kein
-  angenommenes Angebot passt, schließt der Empfänger sofort.
-- **Ende:** Der Empfänger prüft beim Schließen des Kanals, dass genau `size` Bytes kamen. Mehr Bytes als
-  `size` = Abbruch. Weniger = Abbruch („unvollständig“). Keine Prüfsumme (siehe unten).
+  (Schwelle 1 MB, höchstens 4 MB im Puffer). Den Kanal schließt er nicht selbst (siehe Ende). Kanäle mit
+  Namen, zu dem kein angenommenes Angebot passt, schließt der Empfänger sofort.
+- **Ende:** Der **Empfänger** schließt den Kanal, sobald genau `size` Bytes da sind (bei 0 Byte sofort), und
+  ist fertig. Mehr Bytes als `size` = Abbruch. Schließt der Kanal vorher = „unvollständig“. Keine Prüfsumme
+  (siehe unten). Grund: Schließt der Absender direkt nach dem Senden, verwirft Chrome beim Empfänger oft noch
+  Ungelesenes. Der Absender wartet nach dem letzten Block, bis sein Sendepuffer leer ist; schließt dann der
+  Empfänger, gilt die Übertragung als gesendet (schließt er vorher, als abgebrochen). Schließt der Empfänger
+  nicht, schließt der Absender 30 s nach dem Leeren des Puffers selbst (`END_WAIT_MS`).
 - **Vorrang:** Datenkanäle mit `priority: 'very-low'`, wo unterstützt. Ton bleibt `high`, `ctl` ist
   ausgehandelt und klein.
 - **Gleichzeitig:** Mehrere Übertragungen laufen parallel; je Peer höchstens 3 gleichzeitig sendend, weitere

@@ -270,6 +270,43 @@ describe('Transfers', () => {
     expect(a.channels[0].ch.closeCalls).toBe(1);
   });
 
+  test('Ende: die Frist läuft erst, wenn der Sendepuffer leer ist', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const v = a.t.send(zip(2 * CHUNK), 'x.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    await settle();
+    const ch = a.channels[0].ch;
+    expect(ch.bufferedAmount).toBe(2 * CHUNK);
+    net.clock.advance(END_WAIT_MS);
+    await settle();
+    expect(ch.closeCalls).toBe(0);
+    expect(a.last(v.id)!.state).toBe('running');
+    ch.drain();
+    await settle();
+    expect(b.last(v.id)).toMatchObject({ state: 'done', done: 2 * CHUNK });
+    expect(a.last(v.id)!.state).toBe('done');
+  });
+
+  test('Ende: schließt der Empfänger, solange noch Blöcke im Puffer liegen, gilt das als abgebrochen', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const v = a.t.send(zip(2 * CHUNK), 'x.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    await settle();
+    const ch = a.channels[0].ch;
+    expect(ch.bufferedAmount).toBeGreaterThan(0);
+    ch.remote!.close();
+    await settle();
+    expect(a.last(v.id)!.state).toBe('cancelled');
+  });
+
   test('0 Byte werden fertig, nicht unvollständig', async () => {
     const net = new Net();
     const a = net.add('a');
