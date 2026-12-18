@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { Transfers, type FileSink, type TransferMesh, type TransferView } from './transfers';
+import { SINK_TOO_SLOW, Transfers, type FileSink, type FlowLimits, type TransferMesh, type TransferView } from './transfers';
 import type { FileCtl } from './ctl';
 import { BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, MEMORY_MAX, OFFER_TTL_MS } from './file-transfer';
 
@@ -85,6 +85,8 @@ class FakeChannel extends EventTarget {
 class Net {
   clock = new Clock();
   nodes = new Map<string, Node>();
+  /** Kleinere Grenzen der Flusssteuerung für alle danach hinzugefügten Knoten. */
+  flow: FlowLimits | undefined;
   add(id: string, fileCapable = true): Node {
     const n = new Node(this, id, fileCapable);
     this.nodes.set(id, n);
@@ -132,7 +134,7 @@ class Node {
         return local as unknown as RTCDataChannel;
       },
     };
-    this.t = new Transfers({ mesh, onChange: (v) => this.views.push(v), setTimer: net.clock.set, clearTimer: net.clock.clear });
+    this.t = new Transfers({ mesh, onChange: (v) => this.views.push(v), setTimer: net.clock.set, clearTimer: net.clock.clear, flow: net.flow });
   }
   /** Letzter gemeldeter Stand einer Übertragung. */
   last(id: string): TransferView | undefined {
@@ -739,7 +741,7 @@ describe('Transfers', () => {
     }
   });
 
-  test('mit Ziel: Absender bricht ab, während Schreibvorgänge ausstehen → abort nach dem letzten ausstehenden write, nie close', async () => {
+  test('mit Ziel: Absender bricht ab, während Schreibvorgänge ausstehen → abort nach dem laufenden write, nie close', async () => {
     const net = new Net();
     const b = net.add('b');
     b.t.onFileCtl('a', { type: 'file-offer', id: 'c1', name: 'c.zip', size: 10, mime: 'application/zip', priv: false });
@@ -759,11 +761,8 @@ describe('Transfers', () => {
     expect(sink.calls).toEqual(['write']);
     sink.release();
     await settle();
-    // Das schon eingereihte zweite write läuft noch, erst danach abort.
-    expect(sink.calls).toEqual(['write', 'write']);
-    sink.release();
-    await settle();
-    expect(sink.calls).toEqual(['write', 'write', 'abort']);
+    // Das schon eingereihte zweite write entfällt (es würde ohnehin verworfen), dann abort.
+    expect(sink.calls).toEqual(['write', 'abort']);
     expect(sink.calls.filter((c) => c === 'abort')).toHaveLength(1);
     expect(sink.calls).not.toContain('close');
     expect(sink.pending).toBe(0);
@@ -887,8 +886,9 @@ describe('Transfers', () => {
     message(ch, bytes(5).buffer);
     expect(b.last('m1')!.state).toBe('incomplete');
     await settle();
-    expect(sink.calls).toEqual(['write', 'abort']);
-    expect(sink.written).toEqual([6]);
+    // Das eingereihte, noch nicht begonnene write entfällt.
+    expect(sink.calls).toEqual(['abort']);
+    expect(sink.written).toEqual([]);
     expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: 'm1' } }]);
   });
 
@@ -903,7 +903,7 @@ describe('Transfers', () => {
     message(ch, bytes(4).buffer);
     b.t.dispose();
     await settle();
-    expect(sink.calls).toEqual(['write', 'abort']);
+    expect(sink.calls).toEqual(['abort']);
     expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: 'd1' } }]);
   });
 
@@ -919,5 +919,143 @@ describe('Transfers', () => {
     expect(sink.calls).toEqual(['close']);
     expect(b.last(v.id)).toMatchObject({ state: 'done', done: 0, blob: null, savedAs: sink.label });
     expect(a.last(v.id)!.state).toBe('done');
+  });
+
+  test('langsames Ziel: Empfänger pausiert ab 32 MB und setzt unter 8 MB fort, nie mehr als ~32 MB + Puffer in der Schlange', async () => {
+    const net = new Net();
+    // Verkleinert: pause ↔ 32 MB, resume ↔ 8 MB, max ↔ 256 MB.
+    net.flow = { pause: 8 * CHUNK, resume: 2 * CHUNK, max: 64 * CHUNK };
+    const a = net.add('a');
+    const b = net.add('b');
+    const size = 40 * CHUNK + 9;
+    const v = a.t.send(zip(size), 'langsam.zip', 'b')!;
+    await settle();
+    const sink = new FakeSink();
+    sink.defer = true;
+    b.t.accept(v.id, sink);
+    await settle();
+    let maxQueued = 0;
+    let written = 0;
+    for (let i = 0; i < 1000 && b.last(v.id)!.state === 'running'; i++) {
+      const queued = b.last(v.id)!.done - written;
+      maxQueued = Math.max(maxQueued, queued);
+      // Grenze plus was schon unterwegs war, als file-pause losging (hier wenige Blöcke).
+      expect(queued).toBeLessThanOrEqual(8 * CHUNK + 4 * CHUNK);
+      if (sink.pending > 0) {
+        written += sink.written.at(-1)!;
+        sink.release();
+      }
+      await settle();
+    }
+    expect(b.last(v.id)).toMatchObject({ state: 'done', done: size });
+    expect(sink.written.reduce((x, y) => x + y, 0)).toBe(size);
+    expect(sink.calls.at(-1)).toBe('close');
+    expect(a.last(v.id)!.state).toBe('done');
+    expect(maxQueued).toBeGreaterThan(8 * CHUNK);
+    // Abwechselnd pause, resume, … (jeweils einmal je Überschreiten), immer mit pause beginnend.
+    const flow = b.ctl.filter((c) => c.m.type === 'file-pause' || c.m.type === 'file-resume').map((c) => c.m.type);
+    expect(flow.length).toBeGreaterThanOrEqual(2);
+    flow.forEach((t, i) => expect(t).toBe(i % 2 === 0 ? 'file-pause' : 'file-resume'));
+    expect(b.sentCtl('file-cancel')).toEqual([]);
+  });
+
+  test('Absender ignoriert Pause → Abbruch bei Obergrenze mit Grund', async () => {
+    const net = new Net();
+    net.flow = { pause: 4 * CHUNK, resume: CHUNK, max: 16 * CHUNK };
+    const b = net.add('b');
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'm1', name: 'm.zip', size: 100 * CHUNK, mime: 'application/zip', priv: false });
+    const sink = new FakeSink();
+    sink.defer = true;
+    b.t.accept('m1', sink);
+    const ch = loneChannel('m1');
+    b.t.onFileChannel('a', 'm1', ch as unknown as RTCDataChannel);
+    // Ein alter Absender sendet einfach weiter.
+    for (let i = 0; i < 16; i++) message(ch, bytes(CHUNK).buffer);
+    await settle();
+    expect(b.sentCtl('file-pause')).toEqual([{ to: 'a', m: { type: 'file-pause', id: 'm1' } }]);
+    expect(b.last('m1')!.state).toBe('running');
+    message(ch, bytes(CHUNK).buffer);
+    await settle();
+    expect(b.last('m1')).toMatchObject({ state: 'cancelled', reason: SINK_TOO_SLOW, done: 16 * CHUNK });
+    expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: 'm1' } }]);
+    expect(b.sentCtl('file-resume')).toEqual([]);
+    expect(ch.closeCalls).toBe(1);
+    // Das laufende write endet noch, die übrigen entfallen, dann abort.
+    sink.release();
+    await settle();
+    expect(sink.calls).toEqual(['write', 'abort']);
+    expect(sink.calls).not.toContain('close');
+  });
+
+  test('Pause hält den Absender an, Abbruch während Pause beendet sauber', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const size = 3 * BUFFER_HIGH;
+    const v = a.t.send(zip(size), 'p.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    await settle();
+    const ch = a.channels[0].ch;
+    expect(ch.sent.length).toBe(BUFFER_HIGH / CHUNK);
+    a.t.onFileCtl('b', { type: 'file-pause', id: v.id });
+    ch.drain();
+    await settle();
+    // Puffer leer, aber pausiert: nichts Neues, und keine Frist schlägt zu.
+    expect(ch.sent.length).toBe(BUFFER_HIGH / CHUNK);
+    net.clock.advance(10 * END_WAIT_MS);
+    await settle();
+    expect(ch.sent.length).toBe(BUFFER_HIGH / CHUNK);
+    expect(a.last(v.id)!.state).toBe('running');
+    // file-pause vom falschen Peer oder zu fremder id: ohne Wirkung, wirft nicht.
+    a.t.onFileCtl('c', { type: 'file-resume', id: v.id });
+    a.t.onFileCtl('b', { type: 'file-resume', id: 'unbekannt' });
+    await settle();
+    expect(ch.sent.length).toBe(BUFFER_HIGH / CHUNK);
+
+    a.t.onFileCtl('b', { type: 'file-resume', id: v.id });
+    await settle();
+    const resumed = ch.sent.length;
+    expect(resumed).toBeGreaterThan(BUFFER_HIGH / CHUNK);
+
+    a.t.onFileCtl('b', { type: 'file-pause', id: v.id });
+    ch.drain();
+    await settle();
+    const paused = ch.sent.length;
+    expect(paused).toBeLessThan(size / CHUNK);
+    a.t.cancel(v.id);
+    await settle();
+    expect(a.last(v.id)!.state).toBe('cancelled');
+    expect(b.last(v.id)!.state).toBe('cancelled');
+    expect(ch.sent.length).toBe(paused);
+    expect(ch.readyState).toBe('closed');
+    // Nach dem Ende ändern Pause und Fortsetzen nichts mehr.
+    a.t.onFileCtl('b', { type: 'file-resume', id: v.id });
+    await settle();
+    expect(ch.sent.length).toBe(paused);
+  });
+
+  test('Pause: Weggang des Empfängers und dispose wecken den wartenden Absender', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const v = a.t.send(zip(BUFFER_HIGH + 4 * CHUNK), 'q.zip', 'b')!;
+    const w = a.t.send(zip(BUFFER_HIGH + 4 * CHUNK), 'r.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    b.t.accept(w.id);
+    await settle();
+    a.t.onFileCtl('b', { type: 'file-pause', id: v.id });
+    a.t.onFileCtl('b', { type: 'file-pause', id: w.id });
+    for (const { ch } of a.channels) ch.drain();
+    await settle();
+    a.t.peerGone('b');
+    await settle();
+    expect(a.last(v.id)!.state).toBe('cancelled');
+    a.t.dispose();
+    await settle();
+    for (const { ch } of a.channels) expect(ch.readyState).toBe('closed');
   });
 });

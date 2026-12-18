@@ -6,7 +6,9 @@ export type CtlMsg = { type: 'msg'; id: string; text: string; priv: boolean };
 export type CtlFileOffer = { type: 'file-offer'; id: string; name: string; size: number; mime: string; priv: boolean };
 /** Antwort des Empfängers auf ein Angebot (annehmen oder ablehnen/abbrechen). */
 export type CtlFileAnswer = { type: 'file-accept' | 'file-cancel'; id: string };
-export type FileCtl = CtlFileOffer | CtlFileAnswer;
+/** Empfänger bremst den Absender (das Datei-Ziel kommt nicht hinterher) bzw. lässt ihn weitersenden. */
+export type CtlFileFlow = { type: 'file-pause' | 'file-resume'; id: string };
+export type FileCtl = CtlFileOffer | CtlFileAnswer | CtlFileFlow;
 export type CtlMessage = CtlState | CtlMsg | FileCtl;
 
 /** Längste Kurznachricht in Zeichen (UTF-16), wie das Eingabefeld. */
@@ -33,7 +35,9 @@ export function parseCtl(data: unknown): CtlMessage | null {
     ) {
       return { type, id, text, priv: priv === true };
     }
-    if ((type === 'file-accept' || type === 'file-cancel') && typeof id === 'string' && FILE_ID.test(id)) return { type, id };
+    if (
+      (type === 'file-accept' || type === 'file-cancel' || type === 'file-pause' || type === 'file-resume') &&
+      typeof id === 'string' && FILE_ID.test(id)) return { type, id };
     if (
       type === 'file-offer' &&
       typeof id === 'string' && FILE_ID.test(id) &&

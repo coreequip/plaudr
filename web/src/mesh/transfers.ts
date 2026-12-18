@@ -1,7 +1,7 @@
 /** Laufende Dateiübertragungen beider Richtungen (Entwurf Dateitransfer; Empfang im Speicher oder in ein Datei-Ziel). */
 import type { FileCtl } from './ctl';
 import {
-  BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, IMAGE_MIMES, OFFER_TTL_MS, SEND_PARALLEL,
+  BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, FLOW_MAX, FLOW_PAUSE, FLOW_RESUME, IMAGE_MIMES, OFFER_TTL_MS, SEND_PARALLEL,
   decideIncoming, memoryVerdict, safeName, type PeerBudget,
 } from './file-transfer';
 import { randomBase64url } from '../util/base64url';
@@ -25,7 +25,17 @@ export interface TransferView {
   blob: Blob | null;
   /** in mit Datei-Ziel: nach 'done' dessen label, sonst null. */
   savedAs: string | null;
+  /** Warum die Übertragung endete, wenn die Zustandszeile allein es nicht sagt (etwa zu langsame Platte). */
+  reason?: string;
 }
+/** Grenzen der Flusssteuerung beim Empfang auf die Platte (Bytes empfangen, aber noch nicht geschrieben). */
+export interface FlowLimits {
+  pause: number;
+  resume: number;
+  max: number;
+}
+/** Grund, wenn das Ziel weit hinter dem Netz zurückliegt und der Absender nicht bremst. */
+export const SINK_TOO_SLOW = 'Die Platte kommt nicht hinterher, Übertragung abgebrochen.';
 /** Ziel für den Empfang auf die Platte. write wird nie parallel aufgerufen. */
 export interface FileSink {
   write(chunk: ArrayBuffer): Promise<void>;
@@ -44,8 +54,11 @@ export interface TransferMesh {
 
 /** Zustand je Empfänger; queued = angenommen, wartet auf einen freien Sendeplatz. */
 type OutPeerState = 'waiting' | 'queued' | 'running' | 'done' | 'declined' | 'cancelled' | 'expired';
-/** end: Frist, bis der Empfänger nach dem letzten Block schließt. */
-type OutPeer = { state: OutPeerState; sent: number; ch: RTCDataChannel | null; end: unknown };
+/**
+ * end: Frist, bis der Empfänger nach dem letzten Block schließt. paused: der Empfänger hat file-pause geschickt;
+ * resume erfüllt das Warten in pushData (bei file-resume und bei jedem Ende).
+ */
+type OutPeer = { state: OutPeerState; sent: number; ch: RTCDataChannel | null; end: unknown; paused: boolean; resume: (() => void) | null };
 type Out = { dir: 'out'; v: TransferView; to: Map<string, OutPeer>; timer: unknown };
 type In = {
   dir: 'in';
@@ -62,6 +75,9 @@ type In = {
   closeCalled: boolean;
   /** Ein Schritt ist gescheitert: weitere write/close entfallen. */
   sinkFailed: boolean;
+  /** Empfangen, aber noch nicht ins Ziel geschrieben (Bytes); paused: file-pause ist geschickt. */
+  queued: number;
+  paused: boolean;
   timer: unknown;
   /** Zählt gerade als offenes Angebot bzw. als laufendes Auto-Bild im Budget. */
   open: boolean;
@@ -80,10 +96,20 @@ export class Transfers {
   /** Nach dispose wird nichts mehr gemeldet (ein noch laufendes close endet still). */
   private disposed = false;
 
-  constructor(private readonly o: { mesh: TransferMesh; onChange: (v: TransferView) => void; setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout }) {
+  private readonly flow: FlowLimits;
+
+  constructor(private readonly o: {
+    mesh: TransferMesh;
+    onChange: (v: TransferView) => void;
+    setTimer?: typeof setTimeout;
+    clearTimer?: typeof clearTimeout;
+    /** Nur für Tests: kleinere Grenzen der Flusssteuerung. */
+    flow?: FlowLimits;
+  }) {
     // Gebunden: Als Methode aufgerufen, wirft der Browser sonst „Illegal invocation“ (this wäre Transfers).
     this.setTimer = o.setTimer ?? setTimeout.bind(globalThis);
     this.clearTimer = o.clearTimer ?? clearTimeout.bind(globalThis);
+    this.flow = o.flow ?? { pause: FLOW_PAUSE, resume: FLOW_RESUME, max: FLOW_MAX };
   }
 
   /** Liefert die neue Übertragung oder null, wenn kein Empfänger file kann. to = null: alle Fähigen. */
@@ -104,7 +130,7 @@ export class Transfers {
     this.entries.set(id, e);
     for (const p of targets) {
       const ok = this.o.mesh.sendFileCtl(p, { type: 'file-offer', id, name, size: blob.size, mime, priv });
-      e.to.set(p, { state: ok ? 'waiting' : 'cancelled', sent: 0, ch: null, end: null });
+      e.to.set(p, { state: ok ? 'waiting' : 'cancelled', sent: 0, ch: null, end: null, paused: false, resume: null });
     }
     if ([...e.to.values()].some((t) => t.state === 'waiting')) {
       e.timer = this.setTimer(() => this.expireOut(e), OFFER_TTL_MS);
@@ -163,6 +189,13 @@ export class Transfers {
         return;
       }
       this.incoming(peerId, m);
+      return;
+    }
+    if (m.type === 'file-pause' || m.type === 'file-resume') {
+      const t = e?.dir === 'out' ? e.to.get(peerId) : undefined;
+      if (!t || OUT_FINAL.includes(t.state)) return;
+      if (m.type === 'file-pause') t.paused = true;
+      else this.unpause(t);
       return;
     }
     if (m.type === 'file-cancel') {
@@ -232,11 +265,25 @@ export class Transfers {
         return;
       }
       if (e.sink) {
+        if (e.queued + n > this.flow.max) {
+          // Der Absender bremst nicht (ältere Version): lieber abbrechen, als den Speicher zu füllen.
+          this.o.mesh.sendFileCtl(peerId, { type: 'file-cancel', id });
+          e.v.reason = SINK_TOO_SLOW;
+          this.finishIn(e, 'cancelled');
+          return;
+        }
         const sink = e.sink;
+        e.queued += n;
         this.toSink(e, async () => {
-          if (e.sinkFailed) return;
+          if (e.sinkFailed || e.sinkEnd === 'abort') return;
           await sink.write(data as ArrayBuffer);
+          e.queued -= n;
+          this.resumeIfDrained(e);
         });
+        if (!e.paused && e.queued > this.flow.pause) {
+          e.paused = true;
+          this.o.mesh.sendFileCtl(peerId, { type: 'file-pause', id });
+        }
       } else {
         e.chunks.push(data as ArrayBuffer);
       }
@@ -283,6 +330,7 @@ export class Transfers {
             this.o.mesh.sendFileCtl(p, { type: 'file-cancel', id: e.v.id });
             t.state = 'cancelled';
           }
+          this.unpause(t);
           if (t.end !== null) this.clearTimer(t.end as ReturnType<typeof setTimeout>);
           t.end = null;
           this.closeChannel(t.ch);
@@ -321,6 +369,8 @@ export class Transfers {
       sinkEnd: null,
       closeCalled: false,
       sinkFailed: false,
+      queued: 0,
+      paused: false,
       timer: null,
       open: false,
       autoActive: false,
@@ -394,6 +444,13 @@ export class Transfers {
     });
   }
 
+  /** Nach einem geschriebenen Block: Ist die Schlange klein genug, darf der Absender weitersenden. */
+  private resumeIfDrained(e: In): void {
+    if (!e.paused || e.queued >= this.flow.resume || e.v.state !== 'running' || e.sinkEnd) return;
+    e.paused = false;
+    this.o.mesh.sendFileCtl(e.peer, { type: 'file-resume', id: e.v.id });
+  }
+
   /** Alle Bytes sind da und close ist eingereiht: Abbruch von außen (Nutzer, Absender, Weggang) gilt nicht mehr. */
   private committed(e: In): boolean {
     return e.sinkEnd === 'close' && !e.sinkFailed;
@@ -421,6 +478,7 @@ export class Transfers {
     if (!t || OUT_FINAL.includes(t.state)) return;
     const wasRunning = t.state === 'running';
     t.state = state;
+    this.unpause(t);
     if (t.end !== null) this.clearTimer(t.end as ReturnType<typeof setTimeout>);
     t.end = null;
     this.closeChannel(t.ch);
@@ -491,9 +549,12 @@ export class Transfers {
     const live = () => t.ch === ch && t.state === 'running';
     const blob = e.v.blob!;
     for (let off = 0; off < e.v.size; off += CHUNK) {
-      // Gegendruck: nie mehr als BUFFER_HIGH im Sendepuffer.
-      while (ch.bufferedAmount + CHUNK > BUFFER_HIGH) {
-        await this.bufferLow(ch);
+      // Gegendruck: nie mehr als BUFFER_HIGH im Sendepuffer. Hat der Empfänger gebremst, warten bis file-resume
+      // oder Ende (ohne Frist: die Platte darf langsam sein).
+      for (;;) {
+        if (t.paused) await new Promise<void>((r) => (t.resume = r));
+        else if (ch.bufferedAmount + CHUNK > BUFFER_HIGH) await this.bufferLow(ch);
+        else break;
         if (!live()) return;
       }
       const buf = await blob.slice(off, off + CHUNK).arrayBuffer();
@@ -518,6 +579,14 @@ export class Transfers {
       this.endOut(e, peerId, 'done');
       this.updateOut(e);
     }, END_WAIT_MS);
+  }
+
+  /** Hebt file-pause auf und weckt ein wartendes pushData. */
+  private unpause(t: OutPeer): void {
+    t.paused = false;
+    const r = t.resume;
+    t.resume = null;
+    r?.();
   }
 
   /** Wartet auf bufferedamountlow oder das Ende des Kanals. */

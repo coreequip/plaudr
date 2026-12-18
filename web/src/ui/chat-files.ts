@@ -39,7 +39,7 @@ export function transferLabel(v: TransferView, nameOf: (id: string) => string): 
       if (v.savedAs) return v.savedAs.includes('/') ? `${head} · gespeichert in ${v.savedAs}` : `${head} · gespeichert`;
       return head;
     case 'declined': return 'abgelehnt';
-    case 'cancelled': return 'abgebrochen';
+    case 'cancelled': return v.reason ?? 'abgebrochen';
     // Bricht der Absender ab, kann das beim Empfänger auch als unvollständig ankommen.
     case 'incomplete': return 'unvollständig';
     case 'expired': return 'verfallen';

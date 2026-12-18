@@ -344,9 +344,13 @@ describe('Kontrollkanal', () => {
     open();
     pc.channel.onmessage!({ data: '{"type":"file-offer","id":"f1","name":"a.png","size":5,"mime":"image/png","priv":false}' });
     pc.channel.onmessage!({ data: '{"type":"file-accept","id":"f1"}' });
+    pc.channel.onmessage!({ data: '{"type":"file-pause","id":"f1"}' });
+    pc.channel.onmessage!({ data: '{"type":"file-resume","id":"f1"}' });
     expect(files).toEqual([
       { type: 'file-offer', id: 'f1', name: 'a.png', size: 5, mime: 'image/png', priv: false },
       { type: 'file-accept', id: 'f1' },
+      { type: 'file-pause', id: 'f1' },
+      { type: 'file-resume', id: 'f1' },
     ]);
     expect(msgs).toEqual([]);
     expect(remoteStates).toBe(0);

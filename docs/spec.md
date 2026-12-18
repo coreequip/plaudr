@@ -351,7 +351,9 @@ Nur zwischen gerade verbundenen Teilnehmern, über WebRTC. Stand: Stufe 1 und St
   App: Download-Ordner ohne Dialog, unfertig als `<name>.part`, bei Kollision „ (2)“; Anzeige
   „gespeichert in Downloads/…“. Chromium: Speichern-Dialog beim Annehmen, Blöcke per
   `FileSystemWritableFileStream`; Dialog abgebrochen = Ablehnen. Firefox und Safari: Speicher wie Stufe 1.
-  Eingefügte Bilder bleiben immer im Speicher (Vorschau). Handprobe „Datei > 1 GB Browser ↔ App“ offen.
+  Eingefügte Bilder bleiben immer im Speicher (Vorschau). Kommt das Ziel nicht hinterher, bremst der
+  Empfänger über `ctl` (`file-pause` ab 32 MB Rückstand, `file-resume` unter 8 MB); über 256 MB bricht er
+  ab („Die Platte kommt nicht hinterher“). Handprobe „Datei > 1 GB Browser ↔ App“ offen.
 - Kein Fortsetzen nach Verbindungsabbruch.
 - Verschlüsselung: DTLS des DataChannels, an die Identität gebunden wie bei Audio.
 

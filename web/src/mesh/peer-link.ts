@@ -112,7 +112,7 @@ export class PeerLink implements PeerLinkLike {
     ctl.onmessage = (e) => {
       const m = parseCtl(e.data);
       if (m?.type === 'msg') return o.onMsg?.({ id: m.id, text: m.text, priv: m.priv });
-      if (m?.type === 'file-offer' || m?.type === 'file-accept' || m?.type === 'file-cancel') return o.onFile?.(m);
+      if (m && m.type !== 'state') return o.onFile?.(m);
       // Unverändert (etwa der Gleichstand beim Öffnen): nichts melden, sonst zeichnet die Liste ohne Grund neu.
       if (m?.type !== 'state' || (m.muted === this.remoteMuted && m.afk === this.remoteAfk && m.screen === this.remoteScreen)) return;
       this.remoteMuted = m.muted;

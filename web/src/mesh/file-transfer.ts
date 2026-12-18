@@ -24,6 +24,12 @@ export const MEMORY_MAX = 2 * 1024 ** 3;
 export const OFFER_TTL_MS = 600_000;
 /** Ende: Der Empfänger schließt den Kanal nach genau size Bytes; tut er es nicht, schließt der Absender nach dieser Frist. */
 export const END_WAIT_MS = 30_000;
+/** Empfang auf die Platte: So viele Bytes dürfen empfangen, aber noch nicht geschrieben sein, dann file-pause. */
+export const FLOW_PAUSE = 32 * 1024 * 1024;
+/** Darunter wieder file-resume. */
+export const FLOW_RESUME = 8 * 1024 * 1024;
+/** Darüber Abbruch (der Absender hält sich nicht an file-pause, etwa eine ältere Version). */
+export const FLOW_MAX = 256 * 1024 * 1024;
 /** MIME-Typen, die als Bild ohne Rückfrage in Frage kommen. */
 export const IMAGE_MIMES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 

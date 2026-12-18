@@ -63,6 +63,10 @@ Gewählt: 1, weil das Bild-Einfügen in Stufe 1 schon nutzbar ist und es nur ein
   vorgetäuschte Endung (`rechnung<U+202E>fdp.exe`), keine versteckte Datei.
 - **Antwort** über `ctl`: `{type:'file-accept', id}` oder `{type:'file-cancel', id}`. `file-cancel` geht in
   beide Richtungen (Ablehnen, Abbruch während der Übertragung, Absender bricht ab).
+- **Bremsen** (Stufe 2) über `ctl`: `{type:'file-pause', id}` und `{type:'file-resume', id}` vom Empfänger an
+  den Absender. Der Absender sendet nach `file-pause` keinen Block mehr an diesen Empfänger, bis `file-resume`
+  oder ein Ende kommt; die Pause hat keine Frist (auch `END_WAIT_MS` läuft erst nach dem letzten Block).
+  Ältere Versionen kennen beides nicht und ignorieren es.
 - **Daten:** Nach `file-accept` öffnet der **Absender** einen DataChannel `file:<id>` (geordnet, zuverlässig,
   nicht ausgehandelt). Er schickt Blöcke zu 64 KB als ArrayBuffer, Gegendruck über `bufferedAmountLowThreshold`
   (Schwelle 1 MB, höchstens 4 MB im Puffer). Den Kanal schließt er nicht selbst (siehe Ende). Kanäle mit
@@ -147,6 +151,13 @@ Stand: umgesetzt; Handprobe „Datei > 1 GB Browser ↔ App“ offen.
 - Chromium: `showSaveFilePicker` beim Annehmen, Blöcke per `FileSystemWritableFileStream`.
 - Sonst (Firefox, Safari): Speicher wie Stufe 1, mit den Grenzen oben.
 - Bilder bleiben immer im Speicher (Vorschau).
+- Flusssteuerung: Ist das Ziel langsamer als das Netz (in der App gehen die Schreibdaten als JSON über IPC),
+  zählt der Empfänger, was empfangen, aber noch nicht geschrieben ist. Über 32 MB schickt er einmal
+  `file-pause`, unter 8 MB wieder einmal `file-resume`. Über 256 MB (der Absender bremst nicht, etwa eine
+  ältere Version) bricht er ab: `file-cancel`, Ziel verwerfen, Anzeige „Die Platte kommt nicht hinterher,
+  Übertragung abgebrochen.“ (`TransferView.reason` statt „abgebrochen“). Nach einem Abbruch entfallen noch
+  nicht begonnene Schreibvorgänge.
+- Chromium: Beim Verwerfen wird auch die im Dialog angelegte Datei entfernt (`handle.remove()`, wo vorhanden).
 - Mit Datei-Ziel entfallen Warnung ab 500 MB und Sperre über 2 GB. Der Empfänger hält nie mehr als `size` Bytes
   an; mehr bricht ab und verwirft das Ziel. Sind alle Bytes da, wird nur noch geschlossen („wird gespeichert …“,
   kein Abbrechen mehr); danach „gespeichert in Downloads/<name>“ (App) bzw. „gespeichert“ (Chromium), ohne

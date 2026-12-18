@@ -62,4 +62,11 @@ describe('Dateitransfer', () => {
     expect(parseCtl('{"type":"file-cancel","id":"x1"}')).toEqual({ type: 'file-cancel', id: 'x1' });
     expect(parseCtl('{"type":"file-accept"}')).toBeNull();
   });
+  test('file-pause und file-resume: gleiche Regeln für die id wie file-accept', () => {
+    for (const type of ['file-pause', 'file-resume'] as const) {
+      expect(parseCtl(encodeCtl({ type, id: 'abc_-9' }))).toEqual({ type, id: 'abc_-9' });
+      for (const id of ['', 'a/b', 'a'.repeat(33), 7]) expect(parseCtl(JSON.stringify({ type, id }))).toBeNull();
+      expect(parseCtl(JSON.stringify({ type }))).toBeNull();
+    }
+  });
 });

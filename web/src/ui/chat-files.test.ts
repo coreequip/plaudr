@@ -55,6 +55,8 @@ describe('transferLabel', () => {
     expect(transferLabel(view({ state: 'running', done: 181 * MB }), nameOf)).toBe('312 MB · 58 %');
     expect(transferLabel(view({ state: 'declined' }), nameOf)).toBe('abgelehnt');
     expect(transferLabel(view({ state: 'cancelled' }), nameOf)).toBe('abgebrochen');
+    expect(transferLabel(view({ state: 'cancelled', reason: 'Die Platte kommt nicht hinterher, Übertragung abgebrochen.' }), nameOf))
+      .toBe('Die Platte kommt nicht hinterher, Übertragung abgebrochen.');
     expect(transferLabel(view({ state: 'incomplete' }), nameOf)).toBe('unvollständig');
     expect(transferLabel(view({ state: 'expired' }), nameOf)).toBe('verfallen');
     expect(transferLabel(view({ dir: 'out', priv: false, peers: ['b', 'c'], state: 'running', done: 362 * MB }), nameOf)).toBe('an 2 · 58 %');
