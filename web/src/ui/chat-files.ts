@@ -61,6 +61,18 @@ export function incapableNotice(names: string[]): string | null {
   return `${names.join(', ')} ${names.length === 1 ? 'bekommt' : 'bekommen'} keine Dateien (ältere Version)`;
 }
 
+/**
+ * Einfügen mit Dateien und Text: Ist der Text nur Beiwerk (leer, eine einzelne http(s)-URL wie bei „Bild kopieren“
+ * in Safari/Firefox, oder die Dateinamen wie bei einer Finder-Kopie), gehen die Dateien raus. Echter Text (etwa
+ * eine Auswahl aus Word oder einer Webseite) wird eingefügt, gesendet wird dann nichts.
+ */
+export function pasteSendsFiles(text: string, fileNames: string[]): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  if (/^https?:\/\/\S+$/i.test(t)) return true;
+  return t.split(/\r?\n/).every((line) => fileNames.includes(line.trim()));
+}
+
 /** Eingefügte Dateien heißen in der Zwischenablage meist nur „image.png“: Dann gilt der Name als fehlend. */
 export function pasteName(f: { name: string; type: string }, now: Date): string {
   return !f.name || /^image\.\w+$/.test(f.name) ? pastedName(now, f.type) : f.name;
@@ -173,11 +185,14 @@ export function fileEntries(o: {
         e.preview.replaceChildren(img);
         e.preview.hidden = false;
         e.file.hidden = true;
+        e.li.dataset.preview = 'shown';
       },
       () => {
         if (e.url !== url) return;
         URL.revokeObjectURL(url);
         e.url = null;
+        // Ausgang der Vorschau am Eintrag ablesbar (auch für Tests), sonst ändert sich hier nichts sichtbar.
+        e.li.dataset.preview = 'none';
       },
     );
   };

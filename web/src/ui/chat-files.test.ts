@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { TransferView } from '../mesh/transfers';
-import { entryActions, filesFromClipboard, incapableNotice, offerWarning, pasteName, saveName, transferLabel } from './chat-files';
+import { entryActions, filesFromClipboard, incapableNotice, offerWarning, pasteName, pasteSendsFiles, saveName, transferLabel } from './chat-files';
 
 const MB = 1024 * 1024;
 const view = (p: Partial<TransferView>): TransferView => ({
@@ -15,12 +15,38 @@ describe('filesFromClipboard', () => {
     const dt = { items: [{ kind: 'string', getAsFile: () => null }] } as unknown as DataTransfer;
     expect(filesFromClipboard(dt)).toEqual([]);
   });
-  test('Text und Bild: nur das Bild', () => {
+  test('Text und Bild: liefert nur die Datei (ob gesendet wird, entscheidet pasteSendsFiles)', () => {
     const dt = { items: [{ kind: 'string', getAsFile: () => null }, { kind: 'file', getAsFile: () => file }] } as unknown as DataTransfer;
     expect(filesFromClipboard(dt)).toEqual([file]);
   });
   test('null → []', () => {
     expect(filesFromClipboard(null)).toEqual([]);
+  });
+});
+
+describe('pasteSendsFiles', () => {
+  test('ohne Text: Dateien gehen raus', () => {
+    expect(pasteSendsFiles('', ['image.png'])).toBe(true);
+    expect(pasteSendsFiles('  \n ', ['image.png'])).toBe(true);
+  });
+  test('nur eine URL (wie „Bild kopieren“ in Safari/Firefox): Dateien gehen raus', () => {
+    expect(pasteSendsFiles(' https://example.org/a/bild.png?x=1 ', ['image.png'])).toBe(true);
+    expect(pasteSendsFiles('http://example.org/', ['image.png'])).toBe(true);
+  });
+  test('nur der Dateiname (Finder-Kopie): Dateien gehen raus', () => {
+    expect(pasteSendsFiles('bericht.pdf', ['bericht.pdf'])).toBe(true);
+  });
+  test('Liste der Dateinamen: Dateien gehen raus', () => {
+    expect(pasteSendsFiles('a.pdf\nb c.zip\r\n', ['a.pdf', 'b c.zip'])).toBe(true);
+  });
+  test('echter Satz: Text wird eingefügt', () => {
+    expect(pasteSendsFiles('Hallo Bild', ['image.png'])).toBe(false);
+    expect(pasteSendsFiles('siehe https://example.org/', ['image.png'])).toBe(false);
+    expect(pasteSendsFiles('ftp://example.org/', ['image.png'])).toBe(false);
+  });
+  test('mehrzeiliger Text: Text wird eingefügt', () => {
+    expect(pasteSendsFiles('Erste Zeile.\nZweite Zeile mit Bild.', ['image.png'])).toBe(false);
+    expect(pasteSendsFiles('a.pdf\nnoch was', ['a.pdf'])).toBe(false);
   });
 });
 

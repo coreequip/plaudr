@@ -2,7 +2,7 @@ import { MSG_MAX } from '../mesh/ctl';
 import type { PeerView } from '../mesh/mesh';
 import type { MsgBody } from '../mesh/peer-link';
 import type { TransferView } from '../mesh/transfers';
-import { fileEntries, filesFromClipboard, pasteName } from './chat-files';
+import { fileEntries, filesFromClipboard, pasteName, pasteSendsFiles } from './chat-files';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -270,10 +270,10 @@ export function initChat(o: ChatOptions): Chat {
     picker.value = '';
   };
   input.onpaste = (e) => {
-    // Text und Bild zugleich (etwa aus einer Webseite kopiert): Der Text wird wie bisher eingefügt, nichts gesendet.
-    if (e.clipboardData?.types.includes('text/plain')) return;
     const got = filesFromClipboard(e.clipboardData);
     if (got.length === 0) return;
+    // Mit echtem Text dabei (etwa aus einer Webseite kopiert) wird wie bisher der Text eingefügt, nichts gesendet.
+    if (!pasteSendsFiles(e.clipboardData?.getData('text/plain') ?? '', got.map((f) => f.name))) return;
     e.preventDefault();
     const now = new Date();
     sendFiles(got.map((f) => {
