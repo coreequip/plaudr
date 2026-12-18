@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { pickShown, type Share } from './stage';
+import { pickShown, whoText, type Share } from './stage';
 
 const sh = (id: string, since: number, mine = false): Share => ({ id, name: id, stream: {} as MediaStream, since, mine });
 const self = (since = 1) => sh('self', since, true);
@@ -35,4 +35,10 @@ test('die gewählte endet: die jüngste verbleibende fremde wird groß, die eige
 
 test('ohne Änderung bleibt die gewählte', () => {
   expect(pickShown('B', [sh('B', 1), sh('C', 5)], null)).toBe('B');
+});
+
+test('Beschriftung: eigene, fremde, fremde mit unterbrochener Verbindung', () => {
+  expect(whoText(self())).toBe('Du teilst');
+  expect(whoText(sh('Bea', 1))).toBe('Bea teilt');
+  expect(whoText({ ...sh('Bea', 1), stalled: true })).toBe('Bea teilt · Verbindung unterbrochen');
 });

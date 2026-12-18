@@ -306,7 +306,7 @@ async function join(secret: string): Promise<void> {
     if (ownShare) shares.push({ id: 'self', name: 'Du', stream: ownShare.stream, since: ownShare.since, mine: true });
     for (const p of lastPeers) {
       const v = remoteVideo.get(p.peerId);
-      if (v && p.screen) shares.push({ id: p.peerId, name: p.name || 'Unbekannt', stream: v.stream, since: v.since, mine: false });
+      if (v && p.screen) shares.push({ id: p.peerId, name: p.name || 'Unbekannt', stream: v.stream, since: v.since, mine: false, stalled: p.state !== 'connected' });
     }
     const fresh = shares.filter((x) => !shownIds.has(x.id));
     shownIds = new Set(shares.map((x) => x.id));

@@ -1,7 +1,16 @@
 /** Bühne für geteilte Bildschirme (Spec §14.5): ein großes Bild, Umschalten per Chip, Vollbild, Bild-im-Bild. */
 
-/** Eine laufende Freigabe; id 'self' ist die eigene. since: Startzeit, für „die jüngste“. */
-export type Share = { id: string; name: string; stream: MediaStream; since: number; mine: boolean };
+/**
+ * Eine laufende Freigabe; id 'self' ist die eigene. since: Startzeit, für „die jüngste“. stalled: die Verbindung zum
+ * Teilenden ist unterbrochen, das Bild steht; die Freigabe bleibt, damit sie nach der Rückkehr weiterläuft.
+ */
+export type Share = { id: string; name: string; stream: MediaStream; since: number; mine: boolean; stalled?: boolean };
+
+/** Beschriftung unten links im Bild. */
+export function whoText(s: Share): string {
+  if (s.mine) return 'Du teilst';
+  return s.stalled ? `${s.name} teilt · Verbindung unterbrochen` : `${s.name} teilt`;
+}
 
 /**
  * Welche Freigabe groß ist: Eine neue fremde wird groß; die eigene nur, wenn sonst niemand teilt; endet die
@@ -58,6 +67,7 @@ export function initStage(): Stage {
       if (document.pictureInPictureElement === video) void document.exitPictureInPicture().catch(() => {});
       if (document.fullscreenElement === screen) void document.exitFullscreen().catch(() => {});
       video.srcObject = null;
+      screen.classList.remove('stalled');
       chips.replaceChildren();
       chips.hidden = true;
       blind.hidden = true;
@@ -65,7 +75,8 @@ export function initStage(): Stage {
     }
     // Ein einziges <video>: Umschalten tauscht nur die Quelle, ein offenes Bild-im-Bild folgt.
     if (video.srcObject !== current.stream) video.srcObject = current.stream;
-    who.textContent = current.mine ? 'Du teilst' : `${current.name} teilt`;
+    who.textContent = whoText(current);
+    screen.classList.toggle('stalled', current.stalled === true);
     chips.hidden = shares.length < 2;
     chips.replaceChildren(
       ...shares.map((s) => {
