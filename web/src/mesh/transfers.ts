@@ -29,7 +29,7 @@ export interface TransferView {
 /** Ziel für den Empfang auf die Platte. write wird nie parallel aufgerufen. */
 export interface FileSink {
   write(chunk: ArrayBuffer): Promise<void>;
-  /** Fertig: Datei endgültig machen (z. B. .part umbenennen). */
+  /** Fertig: Datei endgültig machen (z. B. .part umbenennen). Wirft close, räumt das Ziel selbst auf (kein abort folgt). */
   close(): Promise<void>;
   /** Abbruch: Unfertiges verwerfen. Wirft nie. */
   abort(): Promise<void>;
@@ -77,6 +77,8 @@ export class Transfers {
   private readonly budgets = new Map<string, PeerBudget>();
   private readonly setTimer: typeof setTimeout;
   private readonly clearTimer: typeof clearTimeout;
+  /** Nach dispose wird nichts mehr gemeldet (ein noch laufendes close endet still). */
+  private disposed = false;
 
   constructor(private readonly o: { mesh: TransferMesh; onChange: (v: TransferView) => void; setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout }) {
     // Gebunden: Als Methode aufgerufen, wirft der Browser sonst „Illegal invocation“ (this wäre Transfers).
@@ -139,7 +141,7 @@ export class Transfers {
     const e = this.entries.get(id);
     if (!e) return;
     if (e.dir === 'in') {
-      if (IN_FINAL.includes(e.v.state)) return;
+      if (IN_FINAL.includes(e.v.state) || this.committed(e)) return;
       this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id });
       this.finishIn(e, 'cancelled');
       return;
@@ -164,7 +166,7 @@ export class Transfers {
       return;
     }
     if (m.type === 'file-cancel') {
-      if (e?.dir === 'in' && e.peer === peerId && !IN_FINAL.includes(e.v.state)) this.finishIn(e, 'cancelled');
+      if (e?.dir === 'in' && e.peer === peerId && !IN_FINAL.includes(e.v.state) && !this.committed(e)) this.finishIn(e, 'cancelled');
       if (e?.dir === 'out') {
         const t = e.to.get(peerId);
         if (!t || OUT_FINAL.includes(t.state)) return;
@@ -250,7 +252,7 @@ export class Transfers {
   peerGone(peerId: string): void {
     for (const e of [...this.entries.values()]) {
       if (e.dir === 'in') {
-        if (e.peer === peerId && !IN_FINAL.includes(e.v.state)) this.finishIn(e, 'cancelled');
+        if (e.peer === peerId && !IN_FINAL.includes(e.v.state) && !this.committed(e)) this.finishIn(e, 'cancelled');
         continue;
       }
       const t = e.to.get(peerId);
@@ -262,12 +264,16 @@ export class Transfers {
 
   /** Beim Verlassen: alles abbrechen, Timer löschen, Blobs freigeben. */
   dispose(): void {
+    this.disposed = true;
     for (const e of this.entries.values()) {
       this.stopTimer(e);
       if (e.dir === 'in') {
-        if (!IN_FINAL.includes(e.v.state)) this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id: e.v.id });
-        if (e.v.state === 'offered' || e.v.state === 'running') e.v.state = 'cancelled';
-        this.abortSink(e);
+        // Fertig empfangen: Das eingereihte close läuft noch zu Ende (ohne Meldung), nichts wird verworfen.
+        if (!this.committed(e)) {
+          if (!IN_FINAL.includes(e.v.state)) this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id: e.v.id });
+          if (e.v.state === 'offered' || e.v.state === 'running') e.v.state = 'cancelled';
+          this.abortSink(e);
+        }
         this.closeChannel(e.ch);
         e.ch = null;
         e.chunks = [];
@@ -386,6 +392,11 @@ export class Transfers {
       this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id: e.v.id });
       this.finishIn(e, 'cancelled');
     });
+  }
+
+  /** Alle Bytes sind da und close ist eingereiht: Abbruch von außen (Nutzer, Absender, Weggang) gilt nicht mehr. */
+  private committed(e: In): boolean {
+    return e.sinkEnd === 'close' && !e.sinkFailed;
   }
 
   /** Verwirft das Ziel nach den ausstehenden Schritten; nicht mehr, sobald close begonnen hat. */
@@ -557,7 +568,7 @@ export class Transfers {
   /** Meldet eine Kopie, damit die Oberfläche keinen inneren Zustand festhält. */
   private changed(e: Entry): TransferView {
     const v = { ...e.v, peers: [...e.v.peers] };
-    this.o.onChange(v);
+    if (!this.disposed) this.o.onChange(v);
     return v;
   }
 }

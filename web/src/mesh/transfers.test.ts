@@ -179,7 +179,11 @@ class FakeSink implements FileSink {
   written: number[] = [];
   defer = false;
   failWrite = -1;
+  /** close wartet auf releaseClose() bzw. wirft. */
+  deferClose = false;
+  failClose = false;
   private waiting: (() => void)[] = [];
+  private closing: (() => void) | null = null;
   write(chunk: ArrayBuffer): Promise<void> {
     const i = this.written.length;
     this.calls.push('write');
@@ -190,7 +194,13 @@ class FakeSink implements FileSink {
   }
   close(): Promise<void> {
     this.calls.push('close');
-    return Promise.resolve();
+    if (this.failClose) return Promise.reject(new Error('Umbenennen gescheitert'));
+    if (!this.deferClose) return Promise.resolve();
+    return new Promise((r) => (this.closing = r));
+  }
+  releaseClose() {
+    this.closing?.();
+    this.closing = null;
   }
   abort(): Promise<void> {
     this.calls.push('abort');
@@ -783,7 +793,7 @@ describe('Transfers', () => {
     }
   });
 
-  test('mit Ziel: Abbruch nach vollständigem Empfang, solange noch geschrieben wird → abort, nie close', async () => {
+  test('mit Ziel: Absender geht nach vollständigem Empfang, während noch geschrieben wird → close, done', async () => {
     const net = new Net();
     const b = net.add('b');
     b.t.onFileCtl('a', { type: 'file-offer', id: 'h1', name: 'h.zip', size: 10, mime: 'application/zip', priv: false });
@@ -795,11 +805,74 @@ describe('Transfers', () => {
     message(ch, bytes(10).buffer);
     await settle();
     expect(b.last('h1')!.state).toBe('running');
-    b.t.cancel('h1');
-    expect(b.last('h1')!.state).toBe('cancelled');
+    b.t.peerGone('a');
+    b.t.onFileCtl('a', { type: 'file-cancel', id: 'h1' });
+    expect(b.last('h1')!.state).toBe('running');
     sink.release();
     await settle();
-    expect(sink.calls).toEqual(['write', 'abort']);
+    expect(sink.calls).toEqual(['write', 'close']);
+    expect(b.last('h1')).toMatchObject({ state: 'done', savedAs: sink.label });
+    expect(b.sentCtl('file-cancel')).toEqual([]);
+  });
+
+  test('mit Ziel: Abbrechen während close läuft → bleibt done, kein abort', async () => {
+    const net = new Net();
+    const b = net.add('b');
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'k1', name: 'k.zip', size: 10, mime: 'application/zip', priv: false });
+    const sink = new FakeSink();
+    sink.deferClose = true;
+    b.t.accept('k1', sink);
+    const ch = loneChannel('k1');
+    b.t.onFileChannel('a', 'k1', ch as unknown as RTCDataChannel);
+    message(ch, bytes(10).buffer);
+    await settle();
+    expect(sink.calls).toEqual(['write', 'close']);
+    b.t.cancel('k1');
+    expect(b.last('k1')!.state).toBe('running');
+    sink.releaseClose();
+    await settle();
+    expect(sink.calls).toEqual(['write', 'close']);
+    expect(b.last('k1')).toMatchObject({ state: 'done', savedAs: sink.label });
+    expect(b.sentCtl('file-cancel')).toEqual([]);
+  });
+
+  test('mit Ziel: dispose nach vollständigem Empfang → das eingereihte close läuft, kein abort', async () => {
+    const net = new Net();
+    const b = net.add('b');
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'p1', name: 'p.zip', size: 10, mime: 'application/zip', priv: false });
+    const sink = new FakeSink();
+    sink.defer = true;
+    b.t.accept('p1', sink);
+    const ch = loneChannel('p1');
+    b.t.onFileChannel('a', 'p1', ch as unknown as RTCDataChannel);
+    message(ch, bytes(10).buffer);
+    await settle();
+    b.t.dispose();
+    sink.release();
+    await settle();
+    expect(sink.calls).toEqual(['write', 'close']);
+    expect(b.sentCtl('file-cancel')).toEqual([]);
+  });
+
+  test('mit Ziel: close wirft → cancelled, file-cancel, kein abort', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const net = new Net();
+      const b = net.add('b');
+      b.t.onFileCtl('a', { type: 'file-offer', id: 'q1', name: 'q.zip', size: 10, mime: 'application/zip', priv: false });
+      const sink = new FakeSink();
+      sink.failClose = true;
+      b.t.accept('q1', sink);
+      const ch = loneChannel('q1');
+      b.t.onFileChannel('a', 'q1', ch as unknown as RTCDataChannel);
+      message(ch, bytes(10).buffer);
+      await settle();
+      expect(sink.calls).toEqual(['write', 'close']);
+      expect(b.last('q1')).toMatchObject({ state: 'cancelled', savedAs: null });
+      expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: 'q1' } }]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test('mit Ziel: mehr Bytes als angeboten → abort, incomplete', async () => {
