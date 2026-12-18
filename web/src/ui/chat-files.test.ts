@@ -5,7 +5,7 @@ import { entryActions, filesFromClipboard, incapableNotice, offerWarning, pasteN
 const MB = 1024 * 1024;
 const view = (p: Partial<TransferView>): TransferView => ({
   id: 'a', dir: 'in', name: 'x.zip', size: 312 * MB, mime: 'application/zip', priv: true,
-  peers: ['b'], state: 'offered', done: 0, auto: false, blob: null, ...p,
+  peers: ['b'], state: 'offered', done: 0, auto: false, blob: null, savedAs: null, ...p,
 });
 const nameOf = (id: string) => ({ b: 'Bert', c: 'Cem' })[id] ?? 'Unbekannt';
 

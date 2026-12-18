@@ -1,4 +1,4 @@
-/** Laufende Dateiübertragungen beider Richtungen (Entwurf Dateitransfer, Stufe 1: Empfang im Speicher). */
+/** Laufende Dateiübertragungen beider Richtungen (Entwurf Dateitransfer; Empfang im Speicher oder in ein Datei-Ziel). */
 import type { FileCtl } from './ctl';
 import {
   BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, IMAGE_MIMES, OFFER_TTL_MS, SEND_PARALLEL,
@@ -21,8 +21,20 @@ export interface TransferView {
   done: number;
   /** Ohne Rückfrage angenommen (in) bzw. Bild (out); nur dann wird eine Vorschau versucht. */
   auto: boolean;
-  /** Fertiger Inhalt: out sofort (Quelle), in nach 'done'. */
+  /** Fertiger Inhalt: out sofort (Quelle), in nach 'done' (nur ohne Datei-Ziel). */
   blob: Blob | null;
+  /** in mit Datei-Ziel: nach 'done' dessen label, sonst null. */
+  savedAs: string | null;
+}
+/** Ziel für den Empfang auf die Platte. write wird nie parallel aufgerufen. */
+export interface FileSink {
+  write(chunk: ArrayBuffer): Promise<void>;
+  /** Fertig: Datei endgültig machen (z. B. .part umbenennen). */
+  close(): Promise<void>;
+  /** Abbruch: Unfertiges verwerfen. Wirft nie. */
+  abort(): Promise<void>;
+  /** Wo es landet, für die Anzeige (z. B. „Downloads/a (2).zip“ oder der gewählte Name). */
+  readonly label: string;
 }
 export interface TransferMesh {
   peers(): { peerId: string; fileCapable: boolean }[];
@@ -41,6 +53,15 @@ type In = {
   peer: string;
   ch: RTCDataChannel | null;
   chunks: ArrayBuffer[];
+  /** Datei-Ziel statt chunks; writing: Kette der Schritte daran, nacheinander. */
+  sink: FileSink | null;
+  writing: Promise<void>;
+  /** close oder abort ist eingereiht; danach kein write mehr. Ein noch nicht begonnenes close weicht einem abort. */
+  sinkEnd: 'close' | 'abort' | null;
+  /** close läuft oder ist durch: dann kein abort mehr (nie beides). */
+  closeCalled: boolean;
+  /** Ein Schritt ist gescheitert: weitere write/close entfallen. */
+  sinkFailed: boolean;
   timer: unknown;
   /** Zählt gerade als offenes Angebot bzw. als laufendes Auto-Bild im Budget. */
   open: boolean;
@@ -74,7 +95,7 @@ export class Transfers {
     const priv = to !== null;
     const e: Out = {
       dir: 'out',
-      v: { id, dir: 'out', name, size: blob.size, mime, priv, peers: targets, state: 'waiting', done: 0, auto: IMAGE_MIMES.includes(mime), blob },
+      v: { id, dir: 'out', name, size: blob.size, mime, priv, peers: targets, state: 'waiting', done: 0, auto: IMAGE_MIMES.includes(mime), blob, savedAs: null },
       to: new Map(),
       timer: null,
     };
@@ -89,11 +110,12 @@ export class Transfers {
     return this.updateOut(e);
   }
 
-  /** Nur in/offered; was zu groß für den Speicher ist, bleibt angeboten. */
-  accept(id: string): void {
+  /** Nur in/offered; ohne Ziel bleibt angeboten, was zu groß für den Speicher ist. */
+  accept(id: string, sink?: FileSink): void {
     const e = this.entries.get(id);
-    if (e?.dir !== 'in' || e.v.state !== 'offered' || memoryVerdict(e.v.size) === 'too-big') return;
+    if (e?.dir !== 'in' || e.v.state !== 'offered' || (!sink && memoryVerdict(e.v.size) === 'too-big')) return;
     this.releaseOffer(e);
+    e.sink = sink ?? null;
     if (!this.o.mesh.sendFileCtl(e.peer, { type: 'file-accept', id })) {
       this.finishIn(e, 'cancelled');
       return;
@@ -175,15 +197,30 @@ export class Transfers {
     ch.binaryType = 'arraybuffer';
     // Das Ende bestimmt der Empfänger: Schlösse der Absender, verwürfe Chrome hier noch Ungelesenes.
     const complete = () => {
-      e.v.blob = new Blob(e.chunks, { type: e.v.mime });
-      this.finishIn(e, 'done');
+      if (!e.sink) {
+        e.v.blob = new Blob(e.chunks, { type: e.v.mime });
+        this.finishIn(e, 'done');
+        return;
+      }
+      // Alles da: Kanal zu (der Absender ist fertig), 'done' erst, wenn das Ziel geschrieben und geschlossen ist.
+      e.sinkEnd = 'close';
+      this.closeChannel(e.ch);
+      this.changed(e);
+      const sink = e.sink;
+      this.toSink(e, async () => {
+        if (e.sinkFailed || e.sinkEnd === 'abort') return;
+        e.closeCalled = true;
+        await sink.close();
+        e.v.savedAs = sink.label;
+        this.finishIn(e, 'done');
+      });
     };
     if (e.v.size === 0) {
       complete();
       return;
     }
     ch.addEventListener('message', (ev) => {
-      if (e.v.state !== 'running') return;
+      if (e.v.state !== 'running' || e.sinkEnd) return;
       const data = (ev as MessageEvent).data;
       const n = data instanceof ArrayBuffer ? data.byteLength : -1;
       if (n < 0 || e.v.done + n > e.v.size) {
@@ -192,13 +229,21 @@ export class Transfers {
         this.finishIn(e, 'incomplete');
         return;
       }
-      e.chunks.push(data as ArrayBuffer);
+      if (e.sink) {
+        const sink = e.sink;
+        this.toSink(e, async () => {
+          if (e.sinkFailed) return;
+          await sink.write(data as ArrayBuffer);
+        });
+      } else {
+        e.chunks.push(data as ArrayBuffer);
+      }
       e.v.done += n;
       if (e.v.done === e.v.size) complete();
       else this.changed(e);
     });
     ch.addEventListener('close', () => {
-      if (e.v.state === 'running') this.finishIn(e, 'incomplete');
+      if (e.v.state === 'running' && !e.sinkEnd) this.finishIn(e, 'incomplete');
     });
   }
 
@@ -222,6 +267,7 @@ export class Transfers {
       if (e.dir === 'in') {
         if (!IN_FINAL.includes(e.v.state)) this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id: e.v.id });
         if (e.v.state === 'offered' || e.v.state === 'running') e.v.state = 'cancelled';
+        this.abortSink(e);
         this.closeChannel(e.ch);
         e.ch = null;
         e.chunks = [];
@@ -260,10 +306,15 @@ export class Transfers {
     }
     const e: In = {
       dir: 'in',
-      v: { id: m.id, dir: 'in', name: safeName(m.name), size: m.size, mime: m.mime, priv: m.priv, peers: [peerId], state: 'offered', done: 0, auto: false, blob: null },
+      v: { id: m.id, dir: 'in', name: safeName(m.name), size: m.size, mime: m.mime, priv: m.priv, peers: [peerId], state: 'offered', done: 0, auto: false, blob: null, savedAs: null },
       peer: peerId,
       ch: null,
       chunks: [],
+      sink: null,
+      writing: Promise.resolve(),
+      sinkEnd: null,
+      closeCalled: false,
+      sinkFailed: false,
       timer: null,
       open: false,
       autoActive: false,
@@ -320,9 +371,29 @@ export class Transfers {
       // Fertige Bilder bleiben im Speicher und zählen weiter; alles andere gibt seine Bytes frei.
       if (state !== 'done') b.autoBytes -= e.v.size;
     }
+    if (state !== 'done') this.abortSink(e);
     e.chunks = [];
     this.closeChannel(e.ch);
     this.changed(e);
+  }
+
+  /** Hängt einen Schritt an die Kette des Ziels; scheitert er, endet die Übertragung als cancelled (einmal). */
+  private toSink(e: In, step: () => Promise<void>): void {
+    e.writing = e.writing.then(step).catch((err) => {
+      e.sinkFailed = true;
+      if (IN_FINAL.includes(e.v.state)) return;
+      console.warn('[plaudr] Datei nicht zu speichern', err);
+      this.o.mesh.sendFileCtl(e.peer, { type: 'file-cancel', id: e.v.id });
+      this.finishIn(e, 'cancelled');
+    });
+  }
+
+  /** Verwirft das Ziel nach den ausstehenden Schritten; nicht mehr, sobald close begonnen hat. */
+  private abortSink(e: In): void {
+    const sink = e.sink;
+    if (!sink || e.sinkEnd === 'abort' || e.closeCalled) return;
+    e.sinkEnd = 'abort';
+    e.writing = e.writing.then(() => sink.abort()).catch(() => {});
   }
 
   // --- Senden ---
