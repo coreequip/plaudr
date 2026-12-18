@@ -1,0 +1,97 @@
+import { describe, expect, test } from 'vitest';
+import type { TransferView } from '../mesh/transfers';
+import { entryActions, filesFromClipboard, incapableNotice, offerWarning, pasteName, saveName, transferLabel } from './chat-files';
+
+const MB = 1024 * 1024;
+const view = (p: Partial<TransferView>): TransferView => ({
+  id: 'a', dir: 'in', name: 'x.zip', size: 312 * MB, mime: 'application/zip', priv: true,
+  peers: ['b'], state: 'offered', done: 0, auto: false, blob: null, ...p,
+});
+const nameOf = (id: string) => ({ b: 'Bert', c: 'Cem' })[id] ?? 'Unbekannt';
+
+describe('filesFromClipboard', () => {
+  const file = { name: 'image.png' } as File;
+  test('nur Text: keine Dateien', () => {
+    const dt = { items: [{ kind: 'string', getAsFile: () => null }] } as unknown as DataTransfer;
+    expect(filesFromClipboard(dt)).toEqual([]);
+  });
+  test('Text und Bild: nur das Bild', () => {
+    const dt = { items: [{ kind: 'string', getAsFile: () => null }, { kind: 'file', getAsFile: () => file }] } as unknown as DataTransfer;
+    expect(filesFromClipboard(dt)).toEqual([file]);
+  });
+  test('null → []', () => {
+    expect(filesFromClipboard(null)).toEqual([]);
+  });
+});
+
+describe('transferLabel', () => {
+  test('Label je Zustand', () => {
+    expect(transferLabel(view({ state: 'running', done: 181 * MB }), nameOf)).toBe('312 MB · 58 %');
+    expect(transferLabel(view({ state: 'declined' }), nameOf)).toBe('abgelehnt');
+    expect(transferLabel(view({ state: 'cancelled' }), nameOf)).toBe('abgebrochen');
+    expect(transferLabel(view({ state: 'incomplete' }), nameOf)).toBe('unvollständig');
+    expect(transferLabel(view({ state: 'expired' }), nameOf)).toBe('verfallen');
+    expect(transferLabel(view({ dir: 'out', priv: false, peers: ['b', 'c'], state: 'running', done: 362 * MB }), nameOf)).toBe('an 2 · 58 %');
+  });
+  test('angeboten, wartend, fertig', () => {
+    expect(transferLabel(view({ state: 'offered' }), nameOf)).toBe('312 MB');
+    expect(transferLabel(view({ dir: 'out', state: 'waiting' }), nameOf)).toBe('312 MB · wartet auf Bert');
+    expect(transferLabel(view({ dir: 'out', priv: false, peers: ['b', 'c'], state: 'waiting' }), nameOf)).toBe('an 2 · wartet');
+    expect(transferLabel(view({ state: 'done' }), nameOf)).toBe('312 MB');
+    expect(transferLabel(view({ dir: 'out', state: 'done' }), nameOf)).toBe('312 MB · gesendet');
+  });
+  test('leere Datei: kein Teilen durch null', () => {
+    expect(transferLabel(view({ size: 0, state: 'running' }), nameOf)).toBe('0 B · 0 %');
+  });
+});
+
+describe('entryActions', () => {
+  test('je Zustand', () => {
+    expect(entryActions(view({ state: 'offered' }))).toEqual(['accept', 'decline']);
+    expect(entryActions(view({ state: 'offered', size: 3 * 1024 * MB }))).toEqual(['decline']);
+    expect(entryActions(view({ state: 'running' }))).toEqual(['cancel']);
+    expect(entryActions(view({ dir: 'out', state: 'waiting' }))).toEqual(['cancel']);
+    expect(entryActions(view({ state: 'done' }))).toEqual(['save']);
+    for (const state of ['declined', 'cancelled', 'incomplete', 'expired'] as const) expect(entryActions(view({ state }))).toEqual([]);
+  });
+});
+
+describe('offerWarning', () => {
+  test('Warnung nach Größe', () => {
+    expect(offerWarning(600 * MB)).toBe('Bleibt im Arbeitsspeicher.');
+    expect(offerWarning(3 * 1024 * MB)).toBe('Zu groß für diesen Browser.');
+    expect(offerWarning(10 * MB)).toBeNull();
+  });
+});
+
+describe('incapableNotice', () => {
+  test('einer, mehrere, keiner', () => {
+    expect(incapableNotice(['Bert'])).toBe('Bert bekommt keine Dateien (ältere Version)');
+    expect(incapableNotice(['Bert', 'Cem'])).toBe('Bert, Cem bekommen keine Dateien (ältere Version)');
+    expect(incapableNotice([])).toBeNull();
+  });
+});
+
+describe('pasteName', () => {
+  const d = new Date(2026, 11, 18, 14, 2, 5);
+  test('Zwischenablage ohne echten Namen bekommt bild-…', () => {
+    expect(pasteName({ name: 'image.png', type: 'image/png' }, d)).toBe('bild-2026-12-18-140205.png');
+    expect(pasteName({ name: '', type: 'image/jpeg' }, d)).toBe('bild-2026-12-18-140205.jpg');
+  });
+  test('echter Name bleibt', () => {
+    expect(pasteName({ name: 'urlaub.jpg', type: 'image/jpeg' }, d)).toBe('urlaub.jpg');
+  });
+});
+
+describe('saveName', () => {
+  test('dekodiertes Bild: Endung passt zum MIME', () => {
+    expect(saveName('foto', 'image/png', true)).toBe('foto.png');
+    expect(saveName('foto.exe', 'image/png', true)).toBe('foto.exe.png');
+    expect(saveName('foto.PNG', 'image/png', true)).toBe('foto.PNG');
+    expect(saveName('foto.jpeg', 'image/jpeg', true)).toBe('foto.jpeg');
+  });
+  test('sonst bleibt der Name', () => {
+    expect(saveName('a.bin', 'image/png', false)).toBe('a.bin');
+    expect(saveName('a.zip', 'application/zip', true)).toBe('a.zip');
+  });
+});

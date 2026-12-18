@@ -1,6 +1,8 @@
 import { MSG_MAX } from '../mesh/ctl';
 import type { PeerView } from '../mesh/mesh';
 import type { MsgBody } from '../mesh/peer-link';
+import type { TransferView } from '../mesh/transfers';
+import { fileEntries, filesFromClipboard, pasteName } from './chat-files';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -36,6 +38,11 @@ export interface ChatOptions {
   send(text: string, to: string | null): string[];
   /** In der App: öffnet einen Link im Standardbrowser. Ohne (Browser) öffnet der Link einen neuen Tab. */
   openLink?: (url: string) => void;
+  /** Bietet Dateien an alle (null) oder einen an; false, wenn sie niemand empfangen kann. */
+  sendFiles(files: File[], to: string | null): boolean;
+  transferAction(id: string, a: 'accept' | 'decline' | 'cancel'): void;
+  /** Speichern-Dialog (App) bzw. Download (Browser); der Name ist nur ein Vorschlag. */
+  save(name: string, blob: Blob): void;
 }
 
 export interface Chat {
@@ -44,9 +51,16 @@ export interface Chat {
   peersChanged(peers: PeerView[]): void;
   /** Nachrichten öffnen, an diese Person schreiben. */
   writeTo(peerId: string): void;
+  /** Legt den Eintrag einer Übertragung an oder aktualisiert ihn; neue eingehende zählen als ungelesen. */
+  transfer(v: TransferView): void;
+  /** Hinweiszeile im Verlauf. */
+  notice(text: string): void;
+  /** Beim Verlassen: Vorschauen freigeben. */
+  dispose(): void;
 }
 
 const NOBODY = 'Die Nachricht hat niemand bekommen.';
+const NOBODY_FILE = 'Die Datei kann niemand empfangen.';
 
 /** Beschriftung von Empfänger-Knopf und Eingabefeld: an alle oder nur an eine Person. */
 export function recipientText(name: string | null): { button: string; placeholder: string } {
@@ -161,7 +175,8 @@ export function initChat(o: ChatOptions): Chat {
     error.hidden = !t;
   };
 
-  const add = (who: string, text: string, tag: string, mine: boolean) => {
+  /** Eintrag mit Kopf (Name, Zeit, Zusatz), wie bei Kurznachrichten. */
+  const entry = (who: string, tag: string, mine: boolean) => {
     const li = document.createElement('li');
     li.className = mine ? 'msg mine' : 'msg';
     const head = document.createElement('div');
@@ -179,6 +194,22 @@ export function initChat(o: ChatOptions): Chat {
       t.textContent = tag;
       head.append(t);
     }
+    li.append(head);
+    return { li, head };
+  };
+  const show = (li: HTMLLIElement) => {
+    list.append(li);
+    empty.hidden = true;
+    li.scrollIntoView({ block: 'nearest' });
+  };
+  const unseen = () => {
+    if (isOpen()) return;
+    count++;
+    showUnread();
+  };
+
+  const add = (who: string, text: string, tag: string, mine: boolean) => {
+    const { li, head } = entry(who, tag, mine);
     const copy = document.createElement('button');
     copy.type = 'button';
     copy.className = 'msg-copy';
@@ -214,7 +245,7 @@ export function initChat(o: ChatOptions): Chat {
       }
       body.append(a);
     }
-    li.append(head, body);
+    li.append(body);
     // Ohne Maus gibt es kein Darüberfahren: Ein Tippen auf die Nachricht zeigt „Kopieren“, ein zweites blendet es aus.
     li.addEventListener('pointerup', (e) => {
       if (e.pointerType === 'mouse' || (e.target as Element).closest('a, button')) return;
@@ -222,9 +253,50 @@ export function initChat(o: ChatOptions): Chat {
       for (const m of list.querySelectorAll('.msg.tapped')) m.classList.remove('tapped');
       li.classList.toggle('tapped', on);
     });
-    list.append(li);
-    empty.hidden = true;
-    li.scrollIntoView({ block: 'nearest' });
+    show(li);
+  };
+
+  // Dateien: Büroklammer, Einfügen und Ablegen auf dem Chat-Bereich.
+  const files = fileEntries({ nameOf, action: (id, a) => o.transferAction(id, a), save: (n, b) => o.save(n, b) });
+  const sendFiles = (fs: File[]) => {
+    if (fs.length === 0) return;
+    showError(o.sendFiles(fs, target) ? null : NOBODY_FILE);
+  };
+  const attach = $<HTMLButtonElement>('chat-attach');
+  const picker = $<HTMLInputElement>('chat-file');
+  attach.onclick = () => picker.click();
+  picker.onchange = () => {
+    sendFiles([...(picker.files ?? [])]);
+    picker.value = '';
+  };
+  input.onpaste = (e) => {
+    const got = filesFromClipboard(e.clipboardData);
+    if (got.length === 0) return;
+    e.preventDefault();
+    const now = new Date();
+    sendFiles(got.map((f) => {
+      const n = pasteName(f, now);
+      return n === f.name ? f : new File([f], n, { type: f.type });
+    }));
+  };
+  const area = $('chat');
+  const drop = $('chat-drop');
+  drop.hidden = true;
+  const dragsFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') === true;
+  area.ondragenter = area.ondragover = (e) => {
+    if (!dragsFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    drop.hidden = false;
+  };
+  area.ondragleave = (e) => {
+    if (!area.contains(e.relatedTarget as Node | null)) drop.hidden = true;
+  };
+  area.ondrop = (e) => {
+    drop.hidden = true;
+    if (!dragsFiles(e)) return;
+    e.preventDefault();
+    sendFiles([...(e.dataTransfer?.files ?? [])]);
   };
 
   form.onsubmit = (e) => {
@@ -241,10 +313,25 @@ export function initChat(o: ChatOptions): Chat {
   return {
     received(from, m) {
       add(from?.name || 'Unbekannt', m.text, msgTag({ mine: false, priv: m.priv, toName: null }), false);
-      if (!isOpen()) {
-        count++;
-        showUnread();
-      }
+      unseen();
+    },
+    transfer(v) {
+      const mine = v.dir === 'out';
+      const fresh = files.show(v, () => {
+        const who = mine ? 'du' : nameOf(v.peers[0] ?? '');
+        const toName = mine && v.priv ? nameOf(v.peers[0] ?? '') : null;
+        const { li } = entry(who, msgTag({ mine, priv: v.priv, toName }), mine);
+        show(li);
+        return li;
+      });
+      if (fresh && !mine) unseen();
+    },
+    notice(text) {
+      const li = el('li', 'msg-notice', text);
+      show(li);
+    },
+    dispose() {
+      files.dispose();
     },
     peersChanged(next) {
       peers = next;

@@ -7,6 +7,7 @@ import type { CaptureActivity } from './audio/messages';
 import { cueLength, playSound, presenceCues, type CueId } from './audio/cues';
 import { loadAudioSettings, saveAudioSettings, toggleMuted, type AudioSettings, type VoiceMode } from './audio/settings';
 import { Mesh, type PeerView } from './mesh/mesh';
+import { Transfers } from './mesh/transfers';
 import { loadOrCreateIdentity, type Identity } from './crypto/identity';
 import { idbIdentityStore } from './crypto/identity-store';
 import { deriveRoom } from './crypto/room-keys';
@@ -22,6 +23,7 @@ import { initBackupPanel, showBackupState } from './ui/backup-panel';
 import { initCallHeader } from './ui/call-view';
 import { initControls } from './ui/controls';
 import { initChat } from './ui/chat';
+import { incapableNotice } from './ui/chat-files';
 import { initStage, type Share } from './ui/stage';
 import { initShareButton, oncePending, startShare } from './ui/share';
 import type { ScreenMode } from './mesh/screen';
@@ -291,7 +293,26 @@ async function join(secret: string): Promise<void> {
   const drone = new RoomWS(ROOMWS_CHANNEL, { url: ROOMWS_URL });
   const selfId = me.peerId;
   const signaling = new Signaling({ drone, roomId, roomKey, identity: me });
-  const chat = initChat({ send: (text, to) => mesh.sendMsg(text, to), openLink: isDesktop() ? (url) => void platformReady.then((p) => p.openUrl?.(url)) : undefined });
+  // Wer keine Dateien bekommt (ältere Version), wird einmal je Gespräch genannt.
+  const noticedIncapable = new Set<string>();
+  const sendFiles = (files: File[], to: string | null): boolean => {
+    if (to === null) {
+      const fresh = mesh.peers().filter((p) => p.state === 'connected' && !p.fileCapable && !noticedIncapable.has(p.peerId));
+      for (const p of fresh) noticedIncapable.add(p.peerId);
+      const text = incapableNotice(fresh.map((p) => p.name || 'Unbekannt'));
+      if (text) chat.notice(text);
+    }
+    let sent = false;
+    for (const f of files) if (transfers.send(f, f.name, to)) sent = true;
+    return sent;
+  };
+  const chat = initChat({
+    send: (text, to) => mesh.sendMsg(text, to),
+    openLink: isDesktop() ? (url) => void platformReady.then((p) => p.openUrl?.(url)) : undefined,
+    sendFiles,
+    transferAction: (id, a) => transfers[a](id),
+    save: (fileName, blob) => void platformReady.then((p) => p.saveBlob(fileName, blob)),
+  });
   view.onPeerClick((id) => chat.writeTo(id));
 
   // Bildschirmfreigabe (Spec §14.5): eigene und fremde Freigaben auf der Bühne. Eine fremde zählt erst, wenn der
@@ -352,17 +373,34 @@ async function join(secret: string): Promise<void> {
   const mesh = new Mesh({
     signaling, selfId, selfPub: me.pub, name, localStream, iceServers,
     onTrack: view.attachAudio,
-    onPeerGone: view.detachAudio,
+    onPeerGone: (peerId) => {
+      view.detachAudio(peerId);
+      transfers.peerGone(peerId);
+    },
     onChange,
     onHello,
     onMsg: (from, m) => {
       chat.received(mesh.peers().find((p) => p.peerId === from), m);
       sound('message');
     },
+    onFile: (from, m) => transfers.onFileCtl(from, m),
+    onFileChannel: (from, id, ch) => transfers.onFileChannel(from, id, ch),
     onVideo: (from, stream) => {
       if (stream) remoteVideo.set(from, { stream, since: performance.now() });
       else remoteVideo.delete(from);
       refreshStage();
+    },
+  });
+  // Dateien (Entwurf Dateitransfer, Stufe 1): Einträge im Chat, neue eingehende klingen wie eine Nachricht.
+  const heard = new Set<string>();
+  const transfers = new Transfers({
+    mesh,
+    onChange: (v) => {
+      if (v.dir === 'in' && !heard.has(v.id)) {
+        heard.add(v.id);
+        sound('message');
+      }
+      chat.transfer(v);
     },
   });
   // Ohne Mikrofon oder im Modus Stumm sehen die anderen „stumm geschaltet“ (Kontrollkanal, Spec §6).
@@ -488,6 +526,9 @@ async function join(secret: string): Promise<void> {
       report(false);
       callActions = null;
       stopOwnShare();
+      // Flüchtig: laufende Übertragungen abbrechen, Blobs und Vorschauen freigeben.
+      transfers.dispose();
+      chat.dispose();
       // Der Ton soll zu Ende klingen, bevor die Seite wechselt oder die App beendet wird.
       sound('hangup');
       await Promise.all([mesh.leave(), new Promise((r) => setTimeout(r, cueLength('hangup') + 150))]);

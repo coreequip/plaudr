@@ -333,6 +333,26 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 @media (hover: hover) { .msg:hover .msg-copy { opacity: 1; pointer-events: auto; } }
 .msg-text { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .msg-text a { color: var(--accent); }
+/* Dateien im Chat: Vorschau, Dateizeile, Fortschritt, Knöpfe je Zustand. */
+.msg.file { display: flex; flex-direction: column; gap: 4px; }
+.file-preview-box { margin-top: 2px; }
+.file-preview { display: block; max-width: 100%; max-height: 240px; border-radius: 6px; cursor: zoom-in; }
+.file-row { overflow-wrap: anywhere; }
+.file-warn { font-size: 0.75rem; color: var(--warn); }
+.file-bar { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+.file-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+.file-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.file-label { font-size: 0.75rem; color: var(--muted); margin-right: auto; }
+.file-acts { display: flex; gap: 6px; }
+.file-act { height: 30px; padding: 0 12px; font-size: 0.8125rem; }
+.file-act[data-act='accept'] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.msg-notice { padding: 4px 8px; font-size: 0.75rem; color: var(--muted); font-style: italic; }
+/* Ablegen: nur solange Dateien über den Chat gezogen werden. */
+#chat { position: relative; }
+.chat-drop { position: absolute; inset: 8px; z-index: 6; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--accent); font-weight: 600; pointer-events: none; }
+/* Großansicht: Bild über allem, Klick daneben oder Escape schließt. */
+.lightbox { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: rgba(0, 0, 0, 0.8); }
+.lightbox img { max-width: 100%; max-height: calc(100% - 60px); object-fit: contain; border-radius: 6px; }
 /* Chat-Zeile: Text, Empfänger, Senden; das Menü „Senden an“ öffnet darüber. */
 .chat-compose { position: relative; }
 .chat-form { display: flex; align-items: center; gap: 4px; height: 48px; padding: 4px 4px 4px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; }

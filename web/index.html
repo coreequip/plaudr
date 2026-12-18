@@ -136,15 +136,18 @@
           </details>
         </div>
         <section id="chat" class="chat" aria-label="Nachrichten">
+          <div id="chat-drop" class="chat-drop" hidden>Hier ablegen zum Senden</div>
           <ol id="chat-list"></ol>
           <p id="chat-empty" class="hint">Noch keine Nachrichten. Sie gehen direkt an die anderen, nichts wird gespeichert.</p>
           <div class="chat-compose">
             <div id="chat-to-menu" class="chat-to-menu" role="menu" aria-label="Senden an" hidden></div>
             <form id="chat-form" class="chat-form">
               <input id="chat-text" type="text" maxlength="2000" autocomplete="off" placeholder="Nachricht an alle" aria-label="Nachricht" aria-describedby="chat-error" />
+              <button id="chat-attach" class="chat-round" type="button" aria-label="Datei senden" title="Datei senden"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
               <button id="chat-to" class="chat-round" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-to-menu" aria-label="Empfänger: alle" title="Empfänger: alle" data-to=""><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg><span class="chat-to-dot" aria-hidden="true"></span></button>
               <button id="chat-send" class="chat-round send" type="submit" aria-label="Senden" title="Senden"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
             </form>
+            <input id="chat-file" type="file" multiple hidden />
           </div>
           <span id="chat-error" class="field-error" role="alert" hidden></span>
         </section>
@@ -313,6 +316,10 @@
         </footer>
       </section>
     </main>
+    <div id="chat-lightbox" class="lightbox" role="dialog" aria-label="Großansicht" hidden>
+      <img alt="" />
+      <button type="button" class="file-act">Speichern</button>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
