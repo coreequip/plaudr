@@ -1,0 +1,434 @@
+import { describe, expect, test } from 'vitest';
+import { Transfers, type TransferMesh, type TransferView } from './transfers';
+import type { FileCtl } from './ctl';
+import { BUFFER_HIGH, BUFFER_LOW, CHUNK, MEMORY_MAX, OFFER_TTL_MS } from './file-transfer';
+
+/** Fake-Uhr für setTimer/clearTimer, gemeinsam für alle Knoten. */
+class Clock {
+  now = 0;
+  private seq = 0;
+  private timers = new Map<number, { at: number; fn: () => void }>();
+  set = ((fn: () => void, ms?: number) => {
+    const id = ++this.seq;
+    this.timers.set(id, { at: this.now + (ms ?? 0), fn });
+    return id;
+  }) as unknown as typeof setTimeout;
+  clear = ((id: number) => { this.timers.delete(id); }) as unknown as typeof clearTimeout;
+  advance(ms: number) {
+    this.now += ms;
+    for (const [id, t] of [...this.timers].sort((a, b) => a[1].at - b[1].at)) {
+      if (t.at > this.now || !this.timers.has(id)) continue;
+      this.timers.delete(id);
+      t.fn();
+    }
+  }
+}
+
+/** Datenkanal-Attrappe; hold: Gesendetes bleibt im Puffer, bis drain() es zustellt. */
+class FakeChannel extends EventTarget {
+  readyState: RTCDataChannelState = 'connecting';
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
+  binaryType = 'arraybuffer';
+  remote: FakeChannel | null = null;
+  hold = false;
+  sent: ArrayBuffer[] = [];
+  closeCalls = 0;
+  private pending: ArrayBuffer[] = [];
+  constructor(readonly label: string) { super(); }
+  send(data: ArrayBuffer) {
+    if (this.readyState !== 'open') throw new Error('nicht offen');
+    this.sent.push(data);
+    if (this.hold) {
+      this.pending.push(data);
+      this.bufferedAmount += data.byteLength;
+    } else {
+      this.deliver(data);
+    }
+  }
+  drain() {
+    const before = this.bufferedAmount;
+    for (const d of this.pending.splice(0)) this.deliver(d);
+    this.bufferedAmount = 0;
+    if (before > this.bufferedAmountLowThreshold) this.dispatchEvent(new Event('bufferedamountlow'));
+  }
+  close() {
+    this.closeCalls++;
+    if (this.readyState === 'closed') return;
+    for (const d of this.pending.splice(0)) this.deliver(d);
+    this.bufferedAmount = 0;
+    this.readyState = 'closed';
+    const r = this.remote;
+    queueMicrotask(() => {
+      this.dispatchEvent(new Event('close'));
+      if (r && r.readyState !== 'closed') {
+        r.readyState = 'closed';
+        r.dispatchEvent(new Event('close'));
+      }
+    });
+  }
+  private deliver(data: ArrayBuffer) {
+    const r = this.remote;
+    if (!r) return;
+    queueMicrotask(() => {
+      if (r.readyState !== 'open') return;
+      const e = new Event('message');
+      Object.assign(e, { data });
+      r.dispatchEvent(e);
+    });
+  }
+}
+
+/** Kleines Netz aus Transfers-Instanzen, verbunden über Fake-Mesh und Fake-Kanäle. */
+class Net {
+  clock = new Clock();
+  nodes = new Map<string, Node>();
+  add(id: string, fileCapable = true): Node {
+    const n = new Node(this, id, fileCapable);
+    this.nodes.set(id, n);
+    return n;
+  }
+}
+
+class Node {
+  views: TransferView[] = [];
+  ctl: { to: string; m: FileCtl }[] = [];
+  channels: { to: string; ch: FakeChannel }[] = [];
+  hold = false;
+  t: Transfers;
+  constructor(readonly net: Net, readonly id: string, public fileCapable: boolean) {
+    const mesh: TransferMesh = {
+      peers: () => [...net.nodes.values()].filter((n) => n !== this).map((n) => ({ peerId: n.id, fileCapable: n.fileCapable })),
+      sendFileCtl: (peerId, m) => {
+        this.ctl.push({ to: peerId, m });
+        const peer = net.nodes.get(peerId);
+        // Peers außerhalb des Netzes nehmen nur entgegen (für Tests mit Kanal von Hand).
+        if (!peer) return true;
+        queueMicrotask(() => peer.t.onFileCtl(this.id, structuredClone(m)));
+        return true;
+      },
+      openFileChannel: (peerId, id) => {
+        const peer = net.nodes.get(peerId);
+        if (!peer) return null;
+        const local = new FakeChannel(`file:${id}`);
+        const remote = new FakeChannel(`file:${id}`);
+        local.remote = remote;
+        remote.remote = local;
+        local.hold = this.hold;
+        this.channels.push({ to: peerId, ch: local });
+        queueMicrotask(() => {
+          local.readyState = 'open';
+          remote.readyState = 'open';
+          peer.t.onFileChannel(this.id, id, remote as unknown as RTCDataChannel);
+          local.dispatchEvent(new Event('open'));
+        });
+        return local as unknown as RTCDataChannel;
+      },
+    };
+    this.t = new Transfers({ mesh, onChange: (v) => this.views.push(v), setTimer: net.clock.set, clearTimer: net.clock.clear });
+  }
+  /** Letzter gemeldeter Stand einer Übertragung. */
+  last(id: string): TransferView | undefined {
+    return this.views.filter((v) => v.id === id).at(-1);
+  }
+  states(id: string): string[] {
+    return this.views.filter((v) => v.id === id).map((v) => v.state).filter((s, i, a) => a[i - 1] !== s);
+  }
+  sentCtl(type: FileCtl['type']): { to: string; m: FileCtl }[] {
+    return this.ctl.filter((c) => c.m.type === type);
+  }
+}
+
+/** Lässt Mikrotasks und Blob-Lesen durchlaufen. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
+}
+
+function bytes(n: number): Uint8Array<ArrayBuffer> {
+  const a = new Uint8Array(n);
+  for (let i = 0; i < n; i++) a[i] = i % 251;
+  return a;
+}
+
+const png = (n: number) => new Blob([bytes(n)], { type: 'image/png' });
+const zip = (n: number) => new Blob([bytes(n)], { type: 'application/zip' });
+
+/** Ein Ende eines Kanals ohne Gegenstück, für Tests mit nur einem Transfers. */
+function loneChannel(id: string): FakeChannel {
+  const ch = new FakeChannel(`file:${id}`);
+  ch.readyState = 'open';
+  return ch;
+}
+function message(ch: FakeChannel, data: ArrayBuffer) {
+  const e = new Event('message');
+  Object.assign(e, { data });
+  ch.dispatchEvent(e);
+}
+
+describe('Transfers', () => {
+  test('an alle: Angebot nur an fähige Peers; niemand fähig → null', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    net.add('b');
+    net.add('c', false);
+    const v = a.t.send(zip(10), 'x.zip', null)!;
+    expect(v).not.toBeNull();
+    expect(v.id).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    expect(v).toMatchObject({ dir: 'out', name: 'x.zip', size: 10, mime: 'application/zip', priv: false, peers: ['b'], state: 'waiting', done: 0 });
+    expect(a.sentCtl('file-offer').map((c) => c.to)).toEqual(['b']);
+    expect(a.t.send(zip(10), 'y.zip', 'c')).toBeNull();
+    net.nodes.get('b')!.fileCapable = false;
+    expect(a.t.send(zip(10), 'z.zip', null)).toBeNull();
+    const priv = net.add('d');
+    const p = a.t.send(zip(10), 'p.zip', 'd')!;
+    expect(p).toMatchObject({ priv: true, peers: ['d'] });
+    await settle();
+    expect(priv.last(p.id)).toMatchObject({ dir: 'in', priv: true, peers: ['a'], state: 'offered' });
+  });
+
+  test('kleines Bild wird automatisch angenommen und kommt als Blob an', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const size = 3 * CHUNK + 17;
+    const v = a.t.send(png(size), 'bild.png', null)!;
+    expect(v.auto).toBe(true);
+    await settle();
+    expect(b.sentCtl('file-accept')).toEqual([{ to: 'a', m: { type: 'file-accept', id: v.id } }]);
+    expect(b.states(v.id)).toEqual(['running', 'done']);
+    const got = b.last(v.id)!;
+    expect(got.auto).toBe(true);
+    expect(got.done).toBe(size);
+    expect(got.blob!.size).toBe(size);
+    expect(got.blob!.type).toBe('image/png');
+    expect(new Uint8Array(await got.blob!.arrayBuffer())).toEqual(bytes(size));
+    expect(a.last(v.id)).toMatchObject({ state: 'done', done: size });
+    expect(a.channels[0].ch.bufferedAmountLowThreshold).toBe(BUFFER_LOW);
+  });
+
+  test('Datei ohne Bild: offered, nach accept done; nach decline declined beim Absender', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const v = a.t.send(zip(1000), 'x.zip', 'b')!;
+    expect(v.auto).toBe(false);
+    await settle();
+    expect(b.last(v.id)).toMatchObject({ state: 'offered', auto: false, blob: null });
+    expect(a.channels).toHaveLength(0);
+    b.t.accept(v.id);
+    await settle();
+    expect(b.states(v.id)).toEqual(['offered', 'running', 'done']);
+    expect(b.last(v.id)!.blob!.size).toBe(1000);
+    expect(a.states(v.id)).toEqual(['waiting', 'running', 'done']);
+
+    const w = a.t.send(zip(1000), 'y.zip', 'b')!;
+    await settle();
+    b.t.decline(w.id);
+    await settle();
+    expect(b.last(w.id)!.state).toBe('declined');
+    expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: w.id } }]);
+    expect(a.last(w.id)!.state).toBe('declined');
+    b.t.accept(w.id);
+    await settle();
+    expect(b.last(w.id)!.state).toBe('declined');
+  });
+
+  test('0 Byte werden fertig, nicht unvollständig', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const v = a.t.send(zip(0), 'leer.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    await settle();
+    expect(b.last(v.id)).toMatchObject({ state: 'done', done: 0 });
+    expect(b.last(v.id)!.blob!.size).toBe(0);
+    expect(a.last(v.id)!.state).toBe('done');
+  });
+
+  test('mehr Bytes als angeboten: Abbruch und file-cancel', async () => {
+    const net = new Net();
+    const b = net.add('b');
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'x1', name: 'a.png', size: 10, mime: 'image/png', priv: false });
+    expect(b.last('x1')!.state).toBe('running');
+    const ch = loneChannel('x1');
+    b.t.onFileChannel('a', 'x1', ch as unknown as RTCDataChannel);
+    message(ch, bytes(6).buffer);
+    message(ch, bytes(5).buffer);
+    expect(b.last('x1')!.state).toBe('incomplete');
+    expect(b.sentCtl('file-cancel')).toEqual([{ to: 'a', m: { type: 'file-cancel', id: 'x1' } }]);
+    expect(ch.closeCalls).toBe(1);
+    await settle();
+    expect(b.last('x1')!.state).toBe('incomplete');
+  });
+
+  test('Kanal schließt zu früh: incomplete', async () => {
+    const net = new Net();
+    const b = net.add('b');
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'x2', name: 'a.png', size: 10, mime: 'image/png', priv: false });
+    const ch = loneChannel('x2');
+    b.t.onFileChannel('a', 'x2', ch as unknown as RTCDataChannel);
+    message(ch, bytes(5).buffer);
+    expect(b.last('x2')).toMatchObject({ state: 'running', done: 5 });
+    ch.close();
+    await settle();
+    expect(b.last('x2')).toMatchObject({ state: 'incomplete', blob: null });
+  });
+
+  test('cancel des Absenders während running: Empfänger cancelled; cancel des Empfängers: Absender-Peer cancelled', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const v = a.t.send(png(100), 'a.png', 'b')!;
+    await settle();
+    expect(a.last(v.id)!.state).toBe('running');
+    expect(b.last(v.id)!.state).toBe('running');
+    a.t.cancel(v.id);
+    await settle();
+    expect(a.last(v.id)!.state).toBe('cancelled');
+    expect(b.last(v.id)!.state).toBe('cancelled');
+    expect(a.channels[0].ch.readyState).toBe('closed');
+
+    const w = a.t.send(png(100), 'b.png', 'b')!;
+    await settle();
+    expect(b.last(w.id)!.state).toBe('running');
+    b.t.cancel(w.id);
+    await settle();
+    expect(b.last(w.id)!.state).toBe('cancelled');
+    expect(a.last(w.id)!.state).toBe('cancelled');
+  });
+
+  test('peerGone während running: beide Seiten cancelled', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const v = a.t.send(png(100), 'a.png', 'b')!;
+    await settle();
+    a.t.peerGone('b');
+    b.t.peerGone('a');
+    expect(a.last(v.id)!.state).toBe('cancelled');
+    expect(b.last(v.id)!.state).toBe('cancelled');
+    await settle();
+    expect(a.last(v.id)!.state).toBe('cancelled');
+    expect(b.last(v.id)!.state).toBe('cancelled');
+  });
+
+  test('Gegendruck: über BUFFER_HIGH wird bis bufferedamountlow gewartet', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const size = BUFFER_HIGH + 2 * CHUNK + 5;
+    const v = a.t.send(zip(size), 'gross.zip', 'b')!;
+    await settle();
+    b.t.accept(v.id);
+    await settle();
+    const ch = a.channels[0].ch;
+    expect(ch.sent.length).toBe(BUFFER_HIGH / CHUNK);
+    expect(ch.bufferedAmount).toBeLessThanOrEqual(BUFFER_HIGH);
+    await settle();
+    expect(ch.sent.length).toBe(BUFFER_HIGH / CHUNK);
+    expect(a.last(v.id)!.state).toBe('running');
+    while (a.last(v.id)!.state === 'running') {
+      ch.drain();
+      await settle();
+    }
+    expect(a.last(v.id)!.state).toBe('done');
+    expect(b.last(v.id)).toMatchObject({ state: 'done', done: size });
+  });
+
+  test('höchstens 3 gleichzeitig je Peer, die vierte startet, wenn eine fertig ist', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const ids = [1, 2, 3, 4].map((i) => a.t.send(zip(10), `${i}.zip`, 'b')!.id);
+    await settle();
+    for (const id of ids) b.t.accept(id);
+    await settle();
+    expect(a.channels).toHaveLength(3);
+    expect(ids.map((id) => a.last(id)!.state)).toEqual(['running', 'running', 'running', 'running']);
+    expect(b.last(ids[3])!.state).toBe('running');
+    a.channels[1].ch.drain();
+    await settle();
+    expect(a.last(ids[1])!.state).toBe('done');
+    expect(a.channels).toHaveLength(4);
+    expect(a.channels[3].ch.label).toBe(`file:${ids[3]}`);
+  });
+
+  test('Budget: drittes gleichzeitiges Auto-Bild wird offered; 21. offenes Angebot wird mit file-cancel abgelehnt', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const imgs = [1, 2, 3].map((i) => a.t.send(png(10), `${i}.png`, 'b')!.id);
+    await settle();
+    expect(imgs.map((id) => b.last(id)!.state)).toEqual(['running', 'running', 'offered']);
+    expect(b.last(imgs[2])!.auto).toBe(false);
+    a.channels[0].ch.drain();
+    await settle();
+    expect(b.last(imgs[0])!.state).toBe('done');
+
+    const net2 = new Net();
+    const c = net2.add('c');
+    const d = net2.add('d');
+    const offers = Array.from({ length: 21 }, (_, i) => c.t.send(zip(10), `${i}.zip`, 'd')!.id);
+    await settle();
+    expect(offers.slice(0, 20).every((id) => d.last(id)!.state === 'offered')).toBe(true);
+    expect(d.last(offers[20])).toBeUndefined();
+    expect(d.sentCtl('file-cancel')).toEqual([{ to: 'c', m: { type: 'file-cancel', id: offers[20] } }]);
+    expect(c.last(offers[20])!.state).toBe('declined');
+    d.t.decline(offers[0]);
+    const late = c.t.send(zip(10), 'spät.zip', 'd')!.id;
+    await settle();
+    expect(d.last(late)!.state).toBe('offered');
+  });
+
+  test('Angebot verfällt nach 10 Minuten auf beiden Seiten', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    const v = a.t.send(zip(10), 'x.zip', 'b')!;
+    await settle();
+    net.clock.advance(OFFER_TTL_MS - 1);
+    expect(a.last(v.id)!.state).toBe('waiting');
+    expect(b.last(v.id)!.state).toBe('offered');
+    net.clock.advance(1);
+    await settle();
+    expect(a.last(v.id)!.state).toBe('expired');
+    expect(b.last(v.id)!.state).toBe('expired');
+    b.t.accept(v.id);
+    await settle();
+    expect(b.last(v.id)!.state).toBe('expired');
+    expect(a.channels).toHaveLength(0);
+  });
+
+  test('Kanal zu unbekannter id wird geschlossen', () => {
+    const net = new Net();
+    const b = net.add('b');
+    const unknown = loneChannel('nope');
+    b.t.onFileChannel('a', 'nope', unknown as unknown as RTCDataChannel);
+    expect(unknown.closeCalls).toBe(1);
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'q1', name: 'x.zip', size: 10, mime: 'application/zip', priv: false });
+    const notAccepted = loneChannel('q1');
+    b.t.onFileChannel('a', 'q1', notAccepted as unknown as RTCDataChannel);
+    expect(notAccepted.closeCalls).toBe(1);
+    const otherPeer = loneChannel('q1');
+    b.t.accept('q1');
+    b.t.onFileChannel('z', 'q1', otherPeer as unknown as RTCDataChannel);
+    expect(otherPeer.closeCalls).toBe(1);
+  });
+
+  test('too-big kann nicht angenommen werden', () => {
+    const net = new Net();
+    const b = net.add('b');
+    b.t.onFileCtl('a', { type: 'file-offer', id: 'big1', name: 'riesig.iso', size: MEMORY_MAX + 1, mime: 'application/octet-stream', priv: false });
+    b.t.accept('big1');
+    expect(b.last('big1')!.state).toBe('offered');
+    expect(b.sentCtl('file-accept')).toEqual([]);
+    b.t.decline('big1');
+    expect(b.last('big1')!.state).toBe('declined');
+  });
+});
