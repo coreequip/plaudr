@@ -270,6 +270,8 @@ export function initChat(o: ChatOptions): Chat {
     picker.value = '';
   };
   input.onpaste = (e) => {
+    // Text und Bild zugleich (etwa aus einer Webseite kopiert): Der Text wird wie bisher eingefügt, nichts gesendet.
+    if (e.clipboardData?.types.includes('text/plain')) return;
     const got = filesFromClipboard(e.clipboardData);
     if (got.length === 0) return;
     e.preventDefault();
