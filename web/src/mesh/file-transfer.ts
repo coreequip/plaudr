@@ -88,3 +88,10 @@ export function safeName(name: string): string {
     .trim();
   return [...clean].slice(0, NAME_MAX).join('') || 'datei';
 }
+
+/** Name für den n-ten Versuch bei Kollision: „ (n)“ vor der letzten Endung; n ≤ 1 → unverändert. */
+export function numberedName(name: string, n: number): string {
+  if (n <= 1) return name;
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
+}

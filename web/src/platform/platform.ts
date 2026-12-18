@@ -1,4 +1,5 @@
 import type { SpeakMode } from '../audio/gate';
+import type { FileSink } from '../mesh/transfers';
 import { webPlatform } from './web';
 
 export interface AppState {
@@ -52,6 +53,11 @@ export interface Platform {
   saveText(fileName: string, text: string): Promise<boolean>;
   /** Speichert beliebige Bytes unter dem Namen; false = abgebrochen. */
   saveBlob(fileName: string, blob: Blob): Promise<boolean>;
+  /**
+   * Datei-Ziel für den Empfang direkt auf die Platte; null = Nutzer hat abgebrochen. Fehlt die Methode, gibt
+   * es kein Datei-Ziel und der Empfang läuft in den Speicher.
+   */
+  openSink?(fileName: string, size: number): Promise<FileSink | null>;
   openText(accept: string[]): Promise<{ name: string; text: string } | null>;
   /** Wird bei jedem Wechsel des App-Zustands aufgerufen (Tray, globale Taste). Im Browser leer. */
   update(s: AppState): void;

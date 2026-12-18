@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { decideIncoming, formatSize, memoryVerdict, pastedName, safeName } from './file-transfer';
+import { decideIncoming, formatSize, memoryVerdict, numberedName, pastedName, safeName } from './file-transfer';
 
 const free = { openOffers: 0, autoActive: 0, autoBytes: 0 };
 
@@ -54,5 +54,12 @@ describe('Dateitransfer-Regeln', () => {
   test('safeName: normaler Name bleibt', () => {
     expect(safeName('Urlaub 2026 (final).tar.gz')).toBe('Urlaub 2026 (final).tar.gz');
     expect(safeName('bild-2026-12-18-101500.png')).toBe('bild-2026-12-18-101500.png');
+  });
+
+  test('numberedName', () => {
+    expect(numberedName('a.zip', 1)).toBe('a.zip');
+    expect(numberedName('a.zip', 2)).toBe('a (2).zip');
+    expect(numberedName('archiv.tar.gz', 3)).toBe('archiv.tar (3).gz');
+    expect(numberedName('datei', 2)).toBe('datei (2)');
   });
 });

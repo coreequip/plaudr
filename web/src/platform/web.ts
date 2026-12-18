@@ -1,7 +1,47 @@
+import type { FileSink } from '../mesh/transfers';
 import { detectOs, type Platform } from './platform';
+
+/** Das Nötige aus der File System Access API (nur Chromium; nicht in jeder DOM-Typbibliothek). */
+interface WritableFile {
+  write(data: ArrayBuffer): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}
+interface SaveFileHandle {
+  readonly name: string;
+  createWritable(): Promise<WritableFile>;
+}
+type SaveFilePicker = (opts: { suggestedName: string }) => Promise<SaveFileHandle>;
+
+/** Speichern-Dialog, dann Blöcke über einen FileSystemWritableFileStream; null = Dialog abgebrochen. */
+async function pickerSink(picker: SaveFilePicker, fileName: string): Promise<FileSink | null> {
+  let handle: SaveFileHandle;
+  try {
+    handle = await picker({ suggestedName: fileName });
+  } catch (err) {
+    if ((err as { name?: unknown } | null)?.name === 'AbortError') return null;
+    throw err;
+  }
+  const writable = await handle.createWritable();
+  return {
+    label: handle.name,
+    write: (chunk) => writable.write(chunk),
+    async close() {
+      try {
+        await writable.close();
+      } catch (err) {
+        await writable.abort().catch(() => {});
+        throw err;
+      }
+    },
+    abort: () => writable.abort().catch(() => {}),
+  };
+}
 
 /** Browser: Dateien über Download und Dateiwahl, kein Zustand nach außen. */
 export function webPlatform(): Platform {
+  const w = typeof window === 'undefined' ? undefined : (window as unknown as { showSaveFilePicker?: SaveFilePicker });
+  const picker = w && 'showSaveFilePicker' in w ? w.showSaveFilePicker!.bind(w) : undefined;
   return {
     kind: 'web',
     os: detectOs(),
@@ -44,5 +84,6 @@ export function webPlatform(): Platform {
       });
     },
     update() {},
+    ...(picker && { openSink: (fileName: string) => pickerSink(picker, fileName) }),
   };
 }

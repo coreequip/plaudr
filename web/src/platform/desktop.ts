@@ -1,11 +1,12 @@
 import { listen } from '@tauri-apps/api/event';
+import { downloadDir, join } from '@tauri-apps/api/path';
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu';
 import { TrayIcon } from '@tauri-apps/api/tray';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as autostartEnabled } from '@tauri-apps/plugin-autostart';
 import { getCurrent as currentLinks, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { readTextFile, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { exists, open as openFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { openUrl as openInBrowser } from '@tauri-apps/plugin-opener';
 import { register, unregister } from '@tauri-apps/plugin-global-shortcut';
 import { exit, relaunch } from '@tauri-apps/plugin-process';
@@ -14,6 +15,8 @@ import macIdlePng from '../../../desktop/src-tauri/icons/tray-mac@2x.png?inline'
 import macSendingPng from '../../../desktop/src-tauri/icons/tray-mac-sending@2x.png?inline';
 import winIdlePng from '../../../desktop/src-tauri/icons/tray-win.png?inline';
 import winSendingPng from '../../../desktop/src-tauri/icons/tray-win-sending.png?inline';
+import { numberedName } from '../mesh/file-transfer';
+import type { FileSink } from '../mesh/transfers';
 import { secretFromHash } from '../room/link';
 import { secretFromDeepLink } from './deep-link';
 import { createShortcut, loadDesktopPrefs, saveDesktopPrefs } from './desktop-prefs';
@@ -59,6 +62,110 @@ export async function saveBlobDialog(fileName: string, blob: Blob): Promise<bool
   if (!path) return false;
   await writeFile(path, new Uint8Array(await blob.arrayBuffer()));
   return true;
+}
+
+/** So viel sammelt downloadSink, bevor es schreibt: ein IPC-Aufruf je 64-KB-Block wäre zu langsam. */
+const SINK_BATCH = 1 << 20;
+/** Höchste Nummer für „ (n)“; darüber scheitert das Ziel statt endlos zu suchen. */
+const NAME_TRIES = 1000;
+/** Endgültige Pfade laufender Empfänge: Zwei gleichnamige Dateien zugleich bekommen verschiedene Namen. */
+const reservedPaths = new Set<string>();
+/** Aufräumen, das nie wirft (auch nicht synchron). */
+async function quietly(step: () => Promise<unknown>): Promise<void> {
+  try {
+    await step();
+  } catch {
+    // schon zu oder schon weg
+  }
+}
+
+/**
+ * Datei-Ziel im Download-Ordner, ohne Dialog: schreibt nach „<Name>.part“ und benennt beim close um.
+ * Ist der Name (oder sein .part) vergeben, kommt „ (2)“, „ (3)“ … vor die letzte Endung.
+ */
+export async function downloadSink(
+  fileName: string,
+  deps = { downloadDir, join, exists, open: openFile, rename, remove },
+): Promise<FileSink> {
+  const dir = await deps.downloadDir();
+  let name = '';
+  let path = '';
+  for (let n = 1; ; n++) {
+    if (n > NAME_TRIES) throw new Error(`kein freier Name für ${fileName}`);
+    name = numberedName(fileName, n);
+    path = await deps.join(dir, name);
+    if (reservedPaths.has(path)) continue;
+    // Vor dem ersten await vormerken, sonst greift ein zweiter Empfang denselben Namen.
+    reservedPaths.add(path);
+    if (!(await deps.exists(path)) && !(await deps.exists(`${path}.part`))) break;
+    reservedPaths.delete(path);
+  }
+  const part = `${path}.part`;
+  const finalPath = path;
+  let handle: Awaited<ReturnType<typeof openFile>>;
+  try {
+    handle = await deps.open(part, { write: true, create: true, truncate: true });
+  } catch (err) {
+    reservedPaths.delete(finalPath);
+    throw err;
+  }
+  let buffered: Uint8Array[] = [];
+  let bufferedBytes = 0;
+
+  async function flush() {
+    if (bufferedBytes === 0) return;
+    const batch = new Uint8Array(bufferedBytes);
+    let at = 0;
+    for (const b of buffered) {
+      batch.set(b, at);
+      at += b.byteLength;
+    }
+    buffered = [];
+    bufferedBytes = 0;
+    // write darf weniger schreiben als übergeben; dann den Rest nachschieben.
+    for (let off = 0; off < batch.byteLength; ) {
+      const n = await handle.write(batch.subarray(off));
+      if (!(n > 0)) throw new Error('Schreiben in die Datei stockt');
+      off += n;
+    }
+  }
+  /** Schließt und löscht das .part; wirft nie. */
+  async function discard() {
+    await quietly(() => handle.close());
+    await quietly(() => deps.remove(part));
+    reservedPaths.delete(finalPath);
+  }
+
+  return {
+    label: `Downloads/${name}`,
+    async write(chunk) {
+      buffered.push(new Uint8Array(chunk));
+      bufferedBytes += chunk.byteLength;
+      if (bufferedBytes >= SINK_BATCH) await flush();
+    },
+    async close() {
+      try {
+        await flush();
+        await handle.close();
+      } catch (err) {
+        await discard();
+        throw err;
+      }
+      try {
+        await deps.rename(part, finalPath);
+      } catch (err) {
+        await quietly(() => deps.remove(part));
+        throw err;
+      } finally {
+        reservedPaths.delete(finalPath);
+      }
+    },
+    async abort() {
+      buffered = [];
+      bufferedBytes = 0;
+      await discard();
+    },
+  };
 }
 
 /** Dateiname am Ende eines Pfads (macOS „/“, Windows „\\“). */
@@ -300,6 +407,7 @@ export function desktopPlatform(actions: AppActions): Platform {
       return true;
     },
     saveBlob: saveBlobDialog,
+    openSink: (fileName) => downloadSink(fileName),
     async openText(accept) {
       const extensions = accept.map((a) => a.replace(/^\./, ''));
       const path = await openDialog({ multiple: false, directory: false, filters: [{ name: BACKUP_FILTER, extensions }] });
