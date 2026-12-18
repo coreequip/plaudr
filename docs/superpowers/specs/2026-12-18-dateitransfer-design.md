@@ -56,6 +56,11 @@ Gewählt: 1, weil das Bild-Einfügen in Stufe 1 schon nutzbar ist und es nur ein
   („Bert bekommt keine Dateien (ältere Version)“).
 - **Angebot** über `ctl`: `{type:'file-offer', id, name, size, mime, priv}`. `id` 16 Zufallszeichen, `name`
   höchstens 255 Zeichen, `size` ganzzahlig ≥ 0. Gilt je Empfänger; an alle = an jeden einzeln.
+- **Name vom Gegenüber:** Der Empfänger bereinigt `name`, sobald das Angebot ankommt (`safeName`), und zeigt wie
+  speichert nur diese Fassung: letzter Pfadteil (Trenner `/` und `\`), ohne Steuerzeichen (U+0000–U+001F,
+  U+007F–U+009F) und Richtungs-/Formatzeichen (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), ohne Leerraum am
+  Rand und führende Punkte, höchstens 255 Zeichen, leer → `datei`. Grund: kein Pfad im Speichern-Dialog, keine
+  vorgetäuschte Endung (`rechnung<U+202E>fdp.exe`), keine versteckte Datei.
 - **Antwort** über `ctl`: `{type:'file-accept', id}` oder `{type:'file-cancel', id}`. `file-cancel` geht in
   beide Richtungen (Ablehnen, Abbruch während der Übertragung, Absender bricht ab).
 - **Daten:** Nach `file-accept` öffnet der **Absender** einen DataChannel `file:<id>` (geordnet, zuverlässig,
@@ -87,6 +92,10 @@ SHA-256 bräuchte eine WASM-Hash-Bibliothek (WebCrypto streamt nicht) und sicher
   über 2 GB ist Annehmen im Speicher gesperrt („zu groß für diesen Browser“). Mit Stufe 2 entfallen die Sperren
   dort, wo auf die Platte gestreamt werden kann.
 - Angebote ohne Antwort verfallen nach 10 Minuten auf beiden Seiten.
+- Nach der Annahme hat nur ein **auto-angenommenes Bild** eine Frist: Kommt sein Kanal nicht binnen 10 Minuten,
+  verfällt es und gibt das Budget frei. Von Hand Angenommenes wartet ohne Frist, denn der Absender hält es
+  womöglich in seiner Schlange (höchstens 3 gleichzeitig); Abbrechen bleibt möglich, geht der Absender, endet
+  es als „abgebrochen“.
 - Auto-Annahme hat eine Obergrenze je Peer, die der Empfänger selbst führt: höchstens 2 automatisch angenommene
   Bilder gleichzeitig in Übertragung und höchstens 100 MB automatisch angenommene Bilder insgesamt im Speicher.
   Darüber wird nicht still abgelehnt, sondern wieder gefragt (Eintrag mit „Annehmen“). Ebenso je Peer höchstens
@@ -117,10 +126,12 @@ Alles im bestehenden Chat (`ui/chat.ts`, Tab „Nachrichten“), keine neue Ansi
   Text-Einfügen-Standard unterdrückt, sofern der mitgelieferte Text nur Beiwerk ist: leer, eine einzelne
   http(s)-URL (Safari/Firefox „Bild kopieren“) oder die Dateinamen (Finder-Kopie). Echter Text (etwa eine
   Auswahl aus Word oder einer Webseite) wird eingefügt, gesendet wird dann nichts. Reiner Text wie bisher.
-- Ziehen auf den Chat-Bereich zeigt eine Ablage-Fläche „Hier ablegen zum Senden“.
+- Ziehen auf den Chat-Bereich zeigt eine Ablage-Fläche „Hier ablegen zum Senden“. Abgelegte Ordner werden nicht
+  gesendet; dafür erscheint der Hinweis „Ordner können nicht gesendet werden.“
 - Eingefügte Bilder ohne Namen heißen `bild-JJJJ-MM-TT-HHMMSS.png`.
 - Großansicht: einfache Überlagerung mit dem Bild, Schließen per Klick/Escape, „Speichern“.
 - „Speichern“: Browser per `<a download>` aus dem Blob; App über die Plattformschicht (Dialog + Schreiben).
+  Scheitert es, erscheint im Chat „Speichern fehlgeschlagen.“
 - Zustände am Eintrag: angeboten, wartet, läuft (Prozent), fertig, abgelehnt, abgebrochen, unvollständig.
   Bei „an alle“ zeigt der Absender-Eintrag einen gemeinsamen Fortschritt und die Zahl der Empfänger.
 - Ungelesen-Punkt und Ton „Nachricht“ wie bei Kurznachrichten.

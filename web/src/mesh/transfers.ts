@@ -2,7 +2,7 @@
 import type { FileCtl } from './ctl';
 import {
   BUFFER_HIGH, BUFFER_LOW, CHUNK, END_WAIT_MS, IMAGE_MIMES, OFFER_TTL_MS, SEND_PARALLEL,
-  decideIncoming, memoryVerdict, type PeerBudget,
+  decideIncoming, memoryVerdict, safeName, type PeerBudget,
 } from './file-transfer';
 import { randomBase64url } from '../util/base64url';
 
@@ -98,8 +98,9 @@ export class Transfers {
       this.finishIn(e, 'cancelled');
       return;
     }
+    // Keine Frist: Der Absender kann die Datei in seiner Schlange halten (SEND_PARALLEL). Abbrechen bleibt möglich,
+    // und geht der Absender, räumt peerGone auf.
     e.v.state = 'running';
-    this.awaitChannel(e);
     this.changed(e);
   }
 
@@ -259,7 +260,7 @@ export class Transfers {
     }
     const e: In = {
       dir: 'in',
-      v: { id: m.id, dir: 'in', name: m.name, size: m.size, mime: m.mime, priv: m.priv, peers: [peerId], state: 'offered', done: 0, auto: false, blob: null },
+      v: { id: m.id, dir: 'in', name: safeName(m.name), size: m.size, mime: m.mime, priv: m.priv, peers: [peerId], state: 'offered', done: 0, auto: false, blob: null },
       peer: peerId,
       ch: null,
       chunks: [],
@@ -290,7 +291,7 @@ export class Transfers {
     this.changed(e);
   }
 
-  /** Nach der Annahme: Kommt kein Kanal, verfällt die Übertragung und gibt das Budget frei. */
+  /** Nur für auto-angenommene Bilder (sie belegen Budget): Kommt kein Kanal, verfällt die Übertragung und gibt es frei. */
   private awaitChannel(e: In): void {
     e.timer = this.setTimer(() => {
       e.timer = null;

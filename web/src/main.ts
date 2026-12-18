@@ -311,7 +311,10 @@ async function join(secret: string): Promise<void> {
     openLink: isDesktop() ? (url) => void platformReady.then((p) => p.openUrl?.(url)) : undefined,
     sendFiles,
     transferAction: (id, a) => transfers[a](id),
-    save: (fileName, blob) => void platformReady.then((p) => p.saveBlob(fileName, blob)),
+    save: (fileName, blob) => void platformReady.then((p) => p.saveBlob(fileName, blob)).catch((err) => {
+      console.warn('[plaudr] Speichern fehlgeschlagen', err);
+      chat.notice('Speichern fehlgeschlagen.');
+    }),
   });
   view.onPeerClick((id) => chat.writeTo(id));
 

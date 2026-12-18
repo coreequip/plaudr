@@ -298,7 +298,26 @@ export function initChat(o: ChatOptions): Chat {
     drop.hidden = true;
     if (!dragsFiles(e)) return;
     e.preventDefault();
-    sendFiles([...(e.dataTransfer?.files ?? [])]);
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    // Ordner kommen als File ohne Inhalt an und scheiterten beim Lesen; nur echte Dateien senden.
+    const items = [...dt.items].filter((i) => i.kind === 'file');
+    const files: File[] = [];
+    let folders = 0;
+    if (items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
+      for (const i of items) {
+        const f = i.getAsFile();
+        if (i.webkitGetAsEntry()?.isDirectory) folders++;
+        else if (f) files.push(f);
+      }
+    } else {
+      for (const f of dt.files) {
+        if (f.size === 0 && f.type === '') folders++;
+        else files.push(f);
+      }
+    }
+    if (folders > 0) show(el('li', 'msg-notice', 'Ordner können nicht gesendet werden.'));
+    if (files.length > 0) sendFiles(files);
   };
 
   form.onsubmit = (e) => {

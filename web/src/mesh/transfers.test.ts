@@ -527,8 +527,32 @@ describe('Transfers', () => {
     b.t.accept('z1');
     expect(b.last('z1')!.state).toBe('running');
     net.clock.advance(OFFER_TTL_MS);
-    expect(b.last('z1')!.state).toBe('expired');
+    // Von Hand Angenommenes hat keine Frist (es belegt kein Budget).
+    expect(b.last('z1')!.state).toBe('running');
     expect(b.last('i2')!.state).toBe('running');
+  });
+
+  test('angenommene Datei verfällt nicht, während sie beim Absender in der Schlange wartet', async () => {
+    const net = new Net();
+    const a = net.add('a');
+    const b = net.add('b');
+    a.hold = true;
+    const ids = [1, 2, 3, 4].map((i) => a.t.send(zip(10), `${i}.zip`, 'b')!.id);
+    await settle();
+    for (const id of ids) b.t.accept(id);
+    await settle();
+    expect(a.channels).toHaveLength(3);
+    net.clock.advance(OFFER_TTL_MS * 3);
+    await settle();
+    expect(b.last(ids[3])!.state).toBe('running');
+    expect(b.sentCtl('file-cancel')).toEqual([]);
+    // Ein Platz wird frei: die vierte startet und kommt an.
+    a.t.cancel(ids[0]);
+    await settle();
+    expect(a.channels.map((c) => c.ch.label)).toContain(`file:${ids[3]}`);
+    for (const c of a.channels) c.ch.drain();
+    await settle();
+    expect(b.last(ids[3])!.state).toBe('done');
   });
 
   test('spätes file-accept nach Verfall wird mit file-cancel beantwortet', async () => {

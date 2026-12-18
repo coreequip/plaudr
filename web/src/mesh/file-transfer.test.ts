@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { decideIncoming, formatSize, memoryVerdict, pastedName } from './file-transfer';
+import { decideIncoming, formatSize, memoryVerdict, pastedName, safeName } from './file-transfer';
 
 const free = { openOffers: 0, autoActive: 0, autoBytes: 0 };
 
@@ -30,5 +30,29 @@ describe('Dateitransfer-Regeln', () => {
   test('Name eingefügter Bilder', () => {
     expect(pastedName(new Date(2026, 11, 18, 14, 2, 5), 'image/png')).toBe('bild-2026-12-18-140205.png');
     expect(pastedName(new Date(2026, 11, 18, 9, 0, 0), 'image/jpeg')).toBe('bild-2026-12-18-090000.jpg');
+  });
+  test('safeName: nur der letzte Pfadteil, beide Trenner', () => {
+    expect(safeName('../../etc/passwd')).toBe('passwd');
+    expect(safeName('/Users/x/.ssh/id_rsa')).toBe('id_rsa');
+    expect(safeName('..\\..\\Windows\\system32\\evil.dll')).toBe('evil.dll');
+    expect(safeName('C:\\Users\\x\\a.txt')).toBe('a.txt');
+  });
+  test('safeName: Richtungs- und Steuerzeichen fallen weg', () => {
+    expect(safeName('rechnung\u202efdp.exe')).toBe('rechnungfdp.exe');
+    expect(safeName('a\u200e\u2066b\u2069\u200f.txt')).toBe('ab.txt');
+    expect(safeName('zei\u0000le\nnbr\u007fuch\u009f.txt')).toBe('zeilenbruch.txt');
+  });
+  test('safeName: leer oder nur Punkte → datei; führende Punkte weg; Länge gedeckelt', () => {
+    expect(safeName('')).toBe('datei');
+    expect(safeName('...')).toBe('datei');
+    expect(safeName('..')).toBe('datei');
+    expect(safeName('a/')).toBe('datei');
+    expect(safeName('   ')).toBe('datei');
+    expect(safeName('.bashrc')).toBe('bashrc');
+    expect(safeName('x'.repeat(300))).toHaveLength(255);
+  });
+  test('safeName: normaler Name bleibt', () => {
+    expect(safeName('Urlaub 2026 (final).tar.gz')).toBe('Urlaub 2026 (final).tar.gz');
+    expect(safeName('bild-2026-12-18-101500.png')).toBe('bild-2026-12-18-101500.png');
   });
 });

@@ -71,3 +71,20 @@ export function pastedName(d: Date, mime: string): string {
   const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   return `bild-${stamp}.${extFor(mime) ?? 'png'}`;
 }
+
+/** Längster erlaubter Dateiname (gängige Dateisysteme). */
+const NAME_MAX = 255;
+
+/**
+ * Dateiname vom Gegenüber, bereinigt für Anzeige und Speichern: nur der letzte Pfadteil, ohne Steuer- und
+ * Richtungszeichen (sonst täuscht etwa U+202E eine andere Endung vor), ohne führende Punkte; leer → „datei“.
+ */
+export function safeName(name: string): string {
+  const last = name.split(/[/\\]/).pop() ?? '';
+  const clean = last
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim()
+    .replace(/^\.+/, '')
+    .trim();
+  return [...clean].slice(0, NAME_MAX).join('') || 'datei';
+}
