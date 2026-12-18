@@ -1,7 +1,7 @@
 import type { Bodies, Payload } from '../signaling/types';
 import { IceBatcher } from './ice-batcher';
 import { tuneOpus } from './sdp';
-import { encodeCtl, parseCtl, type CtlMsg } from './ctl';
+import { encodeCtl, parseCtl, type CtlMsg, type FileCtl } from './ctl';
 import { applySenderParams, isFirefox, orderCodecs, type ScreenMode } from './screen';
 
 /** Kurznachricht ohne Typfeld, wie Mesh und Oberfläche sie sehen. */
@@ -19,6 +19,10 @@ export interface PeerLinkOptions {
   onRemoteState: () => void;
   /** Kurznachricht des Gegenübers. */
   onMsg?: (m: MsgBody) => void;
+  /** Dateiangebot oder Antwort des Gegenübers über den Kontrollkanal. */
+  onFile?: (m: FileCtl) => void;
+  /** Das Gegenüber hat den Datenkanal `file:<id>` geöffnet. */
+  onFileChannel?: (id: string, ch: RTCDataChannel) => void;
   /** Bildschirmspur des Gegenübers kam an (Stream) oder ist weg (null). */
   onVideo?: (s: MediaStream | null) => void;
 }
@@ -47,6 +51,10 @@ export interface PeerLinkLike {
   setLocalAfk(a: boolean): void;
   /** Sendet eine Kurznachricht; false, solange der Kontrollkanal nicht offen ist. */
   sendMsg(m: MsgBody): boolean;
+  /** Sendet Angebot oder Antwort zu einer Datei; false, solange der Kontrollkanal nicht offen ist. */
+  sendFileCtl(m: FileCtl): boolean;
+  /** Öffnet den Datenkanal `file:<id>` für eine Übertragung (geordnet, niedrige Priorität, ArrayBuffer). */
+  openFileChannel(id: string): RTCDataChannel;
   handle(p: Payload): Promise<void>;
   getStats(): Promise<RTCStatsReport>;
   /** Pegel 0..1 des zuletzt empfangenen Audiopakets; 0, wenn älter als 500 ms. */
@@ -104,12 +112,22 @@ export class PeerLink implements PeerLinkLike {
     ctl.onmessage = (e) => {
       const m = parseCtl(e.data);
       if (m?.type === 'msg') return o.onMsg?.({ id: m.id, text: m.text, priv: m.priv });
+      if (m?.type === 'file-offer' || m?.type === 'file-accept' || m?.type === 'file-cancel') return o.onFile?.(m);
       // Unverändert (etwa der Gleichstand beim Öffnen): nichts melden, sonst zeichnet die Liste ohne Grund neu.
       if (m?.type !== 'state' || (m.muted === this.remoteMuted && m.afk === this.remoteAfk && m.screen === this.remoteScreen)) return;
       this.remoteMuted = m.muted;
       this.remoteAfk = m.afk;
       this.remoteScreen = m.screen;
       o.onRemoteState();
+    };
+    pc.ondatachannel = (e) => {
+      const ch = e.channel;
+      if (ch.label.startsWith('file:')) {
+        ch.binaryType = 'arraybuffer';
+        o.onFileChannel?.(ch.label.slice(5), ch);
+      } else {
+        ch.close();
+      }
     };
     if (o.localStream) {
       // Der Ton hat Vorrang vor einer Bildschirmspur: Bei knappem Upload drosselt der Browser zuerst das Bild.
@@ -244,6 +262,23 @@ export class PeerLink implements PeerLinkLike {
       console.warn('[plaudr] Kontrollkanal sendet nicht', err);
       return false;
     }
+  }
+
+  sendFileCtl(m: FileCtl): boolean {
+    if (this.ctl.readyState !== 'open') return false;
+    try {
+      this.ctl.send(encodeCtl(m));
+      return true;
+    } catch (err) {
+      console.warn('[plaudr] Kontrollkanal sendet nicht', err);
+      return false;
+    }
+  }
+
+  openFileChannel(id: string): RTCDataChannel {
+    const ch = this.pc.createDataChannel(`file:${id}`, { ordered: true, priority: 'very-low' } as RTCDataChannelInit);
+    ch.binaryType = 'arraybuffer';
+    return ch;
   }
 
   private sendState(): void {

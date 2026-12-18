@@ -39,7 +39,14 @@ class FakePC {
   channel: { readyState: string; sent: string[]; send(d: string): void; onopen?: () => void; onmessage?: (e: { data: unknown }) => void } = {
     readyState: 'connecting', sent: [], send(d: string) { this.sent.push(d); },
   };
-  createDataChannel() { return this.channel; }
+  ondatachannel: ((e: { channel: unknown }) => void) | null = null;
+  created: { label: string; opts?: RTCDataChannelInit; ch: { binaryType: string; closed: boolean; close(): void } }[] = [];
+  createDataChannel(label?: string, opts?: RTCDataChannelInit) {
+    if (label === 'ctl' || label === undefined) return this.channel;
+    const ch = { binaryType: 'blob', closed: false, close() { this.closed = true; }, priority: undefined as unknown };
+    this.created.push({ label, opts, ch });
+    return ch;
+  }
   transceivers: FakeTx[] = [];
   addTransceiver(what: unknown, init?: RTCRtpTransceiverInit) {
     const tx = new FakeTx(what, init);
@@ -86,6 +93,8 @@ let sent: { kind: string; body: any }[];
 let link: PeerLink;
 let pc: FakePC;
 let remoteStates: number;
+let files: unknown[];
+let fileChannels: [string, unknown][];
 let msgs: { id: string; text: string; priv: boolean }[];
 
 let videos: (MediaStream | null)[];
@@ -98,12 +107,16 @@ beforeEach(() => {
   states = [];
   remoteStates = 0;
   msgs = [];
+  files = [];
+  fileChannels = [];
   sent = [];
   link = new PeerLink({
     peerId: 'B', polite: false, iceServers: [], localStream: null,
     send: (kind, body) => sent.push({ kind, body }), onTrack: () => {}, onState: (s) => states.push(s),
     onRemoteState: () => remoteStates++,
     onMsg: (m) => msgs.push(m),
+    onFile: (m) => files.push(m),
+    onFileChannel: (id, ch) => fileChannels.push([id, ch]),
     onVideo: (v) => videos.push(v),
   });
   pc = FakePC.last;
@@ -326,6 +339,40 @@ describe('Kontrollkanal', () => {
     pc.channel.onmessage!({ data: '{"type":"msg","id":"m2","text":"servus"}' });
     expect(msgs).toEqual([{ id: 'm2', text: 'servus', priv: false }]);
     expect(remoteStates).toBe(0);
+  });
+  test('file-offer über ctl geht an onFile, nicht an onMsg', () => {
+    open();
+    pc.channel.onmessage!({ data: '{"type":"file-offer","id":"f1","name":"a.png","size":5,"mime":"image/png","priv":false}' });
+    pc.channel.onmessage!({ data: '{"type":"file-accept","id":"f1"}' });
+    expect(files).toEqual([
+      { type: 'file-offer', id: 'f1', name: 'a.png', size: 5, mime: 'image/png', priv: false },
+      { type: 'file-accept', id: 'f1' },
+    ]);
+    expect(msgs).toEqual([]);
+    expect(remoteStates).toBe(0);
+  });
+  test('eingehender Kanal file:<id> geht an onFileChannel mit id, andere Labels werden geschlossen', () => {
+    const mk = (label: string) => ({ label, closed: false, close() { this.closed = true; } });
+    const a = mk('file:f1'), b = mk('fremd');
+    pc.ondatachannel!({ channel: a });
+    pc.ondatachannel!({ channel: b });
+    expect(fileChannels).toEqual([['f1', a]]);
+    expect(a.closed).toBe(false);
+    expect(b.closed).toBe(true);
+  });
+  test('openFileChannel legt file:<id> geordnet und mit binaryType arraybuffer an', () => {
+    const ch = link.openFileChannel('f9');
+    expect(pc.created).toHaveLength(1);
+    expect(pc.created[0].label).toBe('file:f9');
+    expect(pc.created[0].opts).toMatchObject({ ordered: true, priority: 'very-low' });
+    expect(ch.binaryType).toBe('arraybuffer');
+  });
+  test('sendFileCtl: false bei geschlossenem Kanal', () => {
+    expect(link.sendFileCtl({ type: 'file-accept', id: 'f1' })).toBe(false);
+    expect(pc.channel.sent).toEqual([]);
+    open();
+    expect(link.sendFileCtl({ type: 'file-cancel', id: 'f1' })).toBe(true);
+    expect(JSON.parse(pc.channel.sent.at(-1)!)).toEqual({ type: 'file-cancel', id: 'f1' });
   });
   test('wiederholter gleicher state meldet nichts', () => {
     pc.channel.onmessage!({ data: '{"type":"state","muted":false}' });

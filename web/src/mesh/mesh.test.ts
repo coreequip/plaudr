@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Mesh, type PeerView, type SignalingLike } from './mesh';
 import type { PeerLinkLike, PeerLinkOptions } from './peer-link';
 import type { Bodies, Kind, Payload } from '../signaling/types';
+import type { FileCtl } from './ctl';
 
 class FakeSignaling implements SignalingLike {
   sent: { kind: Kind; to: string; body: unknown }[] = [];
@@ -49,6 +50,10 @@ class FakeLink implements PeerLinkLike {
   setLocalMuted(m: boolean) { this.localMuted.push(m); }
   setLocalAfk(a: boolean) { this.localAfk.push(a); }
   sendMsg(m: { id: string; text: string; priv: boolean }) { if (this.open) this.outbox.push(m); return this.open; }
+  fileCtl: FileCtl[] = [];
+  fileChannels: [string, unknown][] = [];
+  sendFileCtl(m: FileCtl) { if (this.open) this.fileCtl.push(m); return this.open; }
+  openFileChannel(id: string) { const ch = { id } as unknown as RTCDataChannel; this.fileChannels.push([id, ch]); return ch; }
   close() { this.closed = true; }
 }
 
@@ -59,6 +64,8 @@ let mesh: Mesh;
 let hellos: [string, string][];
 let changes: PeerView[][];
 let received: [string, string, boolean][];
+let fileMsgs: [string, FileCtl][];
+let fileChs: [string, string, RTCDataChannel][];
 let videos: [string, MediaStream | null][];
 
 const hello = (from: string, cid = 'c-' + from, name = from, sid = 'S-' + from, caps: string[] = []) =>
@@ -74,6 +81,8 @@ beforeEach(() => {
   changes = [];
   received = [];
   videos = [];
+  fileMsgs = [];
+  fileChs = [];
   mesh = new Mesh({
     signaling: sig, selfId: 'M', selfPub: 'PUB-M', sid: 'S-M', name: 'Mira', localStream: null, iceServers: [],
     createLink: (o) => { const l = new FakeLink(o); links.push(l); return l; },
@@ -81,13 +90,15 @@ beforeEach(() => {
     onHello: (id, n) => hellos.push([id, n]),
     onMsg: (id, m) => received.push([id, m.text, m.priv]),
     onVideo: (id, v) => videos.push([id, v]),
+    onFile: (id, m) => fileMsgs.push([id, m]),
+    onFileChannel: (id, fid, ch) => fileChs.push([id, fid, ch]),
   });
   mesh.start();
 });
 
 test('ready schickt hello an alle', () => {
   sig.ready.forEach((cb) => cb('c-self'));
-  expect(sig.sent).toEqual([{ kind: 'hello', to: '*', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen'] } }]);
+  expect(sig.sent).toEqual([{ kind: 'hello', to: '*', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen', 'file'] } }]);
 });
 
 describe('hello', () => {
@@ -108,19 +119,19 @@ describe('hello', () => {
   test('beantwortet hello eines Unbekannten direkt mit eigenem Namen, ein bekanntes nicht', () => {
     hello('B');
     hello('B', 'c-new');
-    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen'] } }]);
+    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen', 'file'] } }]);
   });
   test('an mich gerichtetes hello eines Unbekannten legt keinen Link an, liefert aber den Namen fürs offer', () => {
     sig.emitMsg({ kind: 'hello', from: 'C', to: 'M', body: { pub: 'PUB-C', sid: 'S', name: 'Cem', caps: [] } });
     expect(links).toHaveLength(0);
     expect(sig.sent).toEqual([]);
     sig.emitMsg({ kind: 'offer', from: 'C', body: { sdp: 'x' } });
-    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false, screen: false, screenCapable: false }]);
+    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false, screen: false, screenCapable: false, fileCapable: false }]);
   });
   test('ein Peer aus einem offer bekommt seinen Namen aus dem späteren hello', () => {
     sig.emitMsg({ kind: 'offer', from: 'C', body: { sdp: 'x' } });
     hello('C', 'c-C', 'Cem');
-    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false, screen: false, screenCapable: false }]);
+    expect(mesh.peers()).toEqual([{ peerId: 'C', name: 'Cem', pub: 'PUB-C', state: 'new', muted: false, afk: false, screen: false, screenCapable: false, fileCapable: false }]);
   });
   test('eigene Nachrichten werden ignoriert', () => {
     hello('M');
@@ -252,7 +263,7 @@ describe('neue Sitzung desselben Teilnehmers (Neuladen ohne bye)', () => {
     expect(linksFor('B')[0].closed).toBe(true);
     expect(live('B')).toHaveLength(1);
     expect(live('B')[0].cid).toBe('c-new');
-    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen'] } }]);
+    expect(sig.sent).toEqual([{ kind: 'hello', to: 'B', body: { pub: 'PUB-M', sid: 'S-M', name: 'Mira', caps: ['screen', 'file'] } }]);
   });
   test('gleiche sid mit neuer cid (Signaling-Reconnect) behält den Link', () => {
     hello('B', 'c-old', 'Bea', 'S-1');
@@ -340,6 +351,40 @@ describe('Kurznachrichten', () => {
     hello('B', 'c-B2', 'B', 'S-B2');
     linksFor('B')[0].opts.onMsg!({ id: 'm', text: 'alt', priv: false });
     expect(received).toEqual([['B', 'servus', true]]);
+  });
+});
+
+describe('Dateitransfer', () => {
+  test('hello mit caps file: fileCapable true, ohne: false', () => {
+    hello('A', 'c-A', 'A', 'S-A', ['file']);
+    hello('B');
+    expect(mesh.peers().find((p) => p.peerId === 'A')!.fileCapable).toBe(true);
+    expect(mesh.peers().find((p) => p.peerId === 'B')!.fileCapable).toBe(false);
+  });
+  test('sendFileCtl und openFileChannel gehen an den Link des Peers; unbekannter Peer: false bzw. null', () => {
+    hello('B');
+    const m: FileCtl = { type: 'file-accept', id: 'f1' };
+    expect(mesh.sendFileCtl('B', m)).toBe(true);
+    expect(linksFor('B')[0].fileCtl).toEqual([m]);
+    linksFor('B')[0].open = false;
+    expect(mesh.sendFileCtl('B', m)).toBe(false);
+    expect(mesh.openFileChannel('B', 'f1')).toBe(linksFor('B')[0].fileChannels[0][1]);
+    expect(mesh.sendFileCtl('Z', m)).toBe(false);
+    expect(mesh.openFileChannel('Z', 'f1')).toBeNull();
+  });
+  test('onFile und onFileChannel nur vom aktuellen Link', () => {
+    hello('B');
+    const m: FileCtl = { type: 'file-cancel', id: 'f1' };
+    const ch = {} as RTCDataChannel;
+    linksFor('B')[0].opts.onFile!(m);
+    linksFor('B')[0].opts.onFileChannel!('f1', ch);
+    expect(fileMsgs).toEqual([['B', m]]);
+    expect(fileChs).toEqual([['B', 'f1', ch]]);
+    hello('B', 'c-B2', 'B', 'S-B2');
+    linksFor('B')[0].opts.onFile!(m);
+    linksFor('B')[0].opts.onFileChannel!('f2', ch);
+    expect(fileMsgs).toHaveLength(1);
+    expect(fileChs).toHaveLength(1);
   });
 });
 
