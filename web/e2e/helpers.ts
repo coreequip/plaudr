@@ -19,12 +19,20 @@ export async function closeContexts(): Promise<void> {
   await Promise.all(contexts.splice(0).map((c) => c.close()));
 }
 
-export async function open(browser: Browser, hash: string, opts: { noMic?: boolean } = {}): Promise<Page> {
+/** noSavePicker: ohne showSaveFilePicker (wie Firefox/Safari), Annehmen landet dann im Speicher (Dateitransfer Stufe 1). */
+type OpenOpts = { noMic?: boolean; noSavePicker?: boolean };
+
+export async function open(browser: Browser, hash: string, opts: OpenOpts = {}): Promise<Page> {
   return openIn(await newContext(browser), hash, opts);
 }
 
-export async function openIn(ctx: BrowserContext, hash: string, opts: { noMic?: boolean } = {}): Promise<Page> {
+export async function openIn(ctx: BrowserContext, hash: string, opts: OpenOpts = {}): Promise<Page> {
   const page = await ctx.newPage();
+  if (opts.noSavePicker) {
+    await page.addInitScript(() => {
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    });
+  }
   if (opts.noMic) {
     await page.addInitScript(() => {
       navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError'));

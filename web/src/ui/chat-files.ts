@@ -1,4 +1,4 @@
-/** Dateien im Chat (Entwurf Dateitransfer, Stufe 1): Einträge mit Vorschau, Fortschritt und Knöpfen, Großansicht. */
+/** Dateien im Chat (Entwurf Dateitransfer, Stufen 1 und 2): Einträge mit Vorschau, Fortschritt und Knöpfen, Großansicht. */
 import { IMAGE_MIMES, extFor, formatSize, memoryVerdict, pastedName } from '../mesh/file-transfer';
 import type { TransferView } from '../mesh/transfers';
 
@@ -16,6 +16,11 @@ export function filesFromClipboard(dt: DataTransfer | null): File[] {
   return files;
 }
 
+/** Alles empfangen, das Datei-Ziel wird noch geschlossen: Abbrechen greift nicht mehr. */
+function closing(v: TransferView): boolean {
+  return v.dir === 'in' && v.state === 'running' && v.size > 0 && v.done === v.size;
+}
+
 function percent(v: TransferView): number {
   const total = v.dir === 'out' ? v.size * v.peers.length : v.size;
   return total > 0 ? Math.min(100, Math.floor((v.done / total) * 100)) : 0;
@@ -27,8 +32,12 @@ export function transferLabel(v: TransferView, nameOf: (id: string) => string): 
   switch (v.state) {
     case 'offered': return head;
     case 'waiting': return v.priv ? `${head} · wartet auf ${nameOf(v.peers[0] ?? '')}` : `${head} · wartet`;
-    case 'running': return `${head} · ${percent(v)} %`;
-    case 'done': return v.dir === 'out' ? `${head} · gesendet` : head;
+    case 'running': return closing(v) ? `${head} · wird gespeichert …` : `${head} · ${percent(v)} %`;
+    case 'done':
+      if (v.dir === 'out') return `${head} · gesendet`;
+      // Im Browser ist savedAs nur der gewählte Name (ohne Ordner): dann kein Ort.
+      if (v.savedAs) return v.savedAs.includes('/') ? `${head} · gespeichert in ${v.savedAs}` : `${head} · gespeichert`;
+      return head;
     case 'declined': return 'abgelehnt';
     case 'cancelled': return 'abgebrochen';
     // Bricht der Absender ab, kann das beim Empfänger auch als unvollständig ankommen.
@@ -37,17 +46,19 @@ export function transferLabel(v: TransferView, nameOf: (id: string) => string): 
   }
 }
 
-export function entryActions(v: TransferView): EntryAction[] {
+/** toDisk: Die Plattform kann direkt in eine Datei schreiben (openSink); dann gilt die Speichergrenze nicht. */
+export function entryActions(v: TransferView, toDisk = false): EntryAction[] {
   switch (v.state) {
-    case 'offered': return memoryVerdict(v.size) === 'too-big' ? ['decline'] : ['accept', 'decline'];
-    case 'waiting':
-    case 'running': return ['cancel'];
-    case 'done': return ['save'];
+    case 'offered': return !toDisk && memoryVerdict(v.size) === 'too-big' ? ['decline'] : ['accept', 'decline'];
+    case 'waiting': return ['cancel'];
+    case 'running': return closing(v) ? [] : ['cancel'];
+    case 'done': return v.savedAs ? [] : ['save'];
     default: return [];
   }
 }
 
-export function offerWarning(size: number): string | null {
+export function offerWarning(size: number, toDisk = false): string | null {
+  if (toDisk) return null;
   switch (memoryVerdict(size)) {
     case 'warn': return 'Bleibt im Arbeitsspeicher.';
     case 'too-big': return 'Zu groß für diesen Browser.';
@@ -149,6 +160,8 @@ export function fileEntries(o: {
   nameOf: (id: string) => string;
   action: (id: string, a: 'accept' | 'decline' | 'cancel') => void;
   save: (name: string, blob: Blob) => void;
+  /** Annehmen schreibt direkt in eine Datei (Plattform mit openSink). */
+  toDisk: () => boolean;
 }): FileEntries {
   const entries = new Map<string, Entry>();
   // Fortschritt kommt je 64-KB-Block: Zwischenstände gesammelt einmal je Bild zeichnen, Zustandswechsel sofort.
@@ -201,7 +214,8 @@ export function fileEntries(o: {
     const v = e.v;
     e.state = v.state;
     tryPreview(e);
-    const w = v.dir === 'in' && v.state === 'offered' ? offerWarning(v.size) : null;
+    const toDisk = o.toDisk();
+    const w = v.dir === 'in' && v.state === 'offered' ? offerWarning(v.size, toDisk) : null;
     e.warn.textContent = w ?? '';
     e.warn.hidden = !w;
     const running = v.state === 'running';
@@ -212,7 +226,7 @@ export function fileEntries(o: {
     }
     e.label.textContent = transferLabel(v, o.nameOf);
     e.li.dataset.state = v.state;
-    const acts = entryActions(v);
+    const acts = entryActions(v, toDisk);
     const key = acts.join();
     if (key === e.actsKey) return;
     e.actsKey = key;

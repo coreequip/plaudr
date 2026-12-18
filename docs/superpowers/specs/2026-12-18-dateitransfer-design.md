@@ -139,12 +139,21 @@ Alles im bestehenden Chat (`ui/chat.ts`, Tab „Nachrichten“), keine neue Ansi
 
 ### Stufe 2: Empfang auf die Platte
 
+Stand: umgesetzt; Handprobe „Datei > 1 GB Browser ↔ App“ offen.
+
 - App: Plattformschicht bekommt einen Schreib-Stream in den Download-Ordner (Rust-Befehl oder
   `tauri-plugin-fs` mit eng gefassten Rechten nur für `$DOWNLOAD`), Name bei Kollision mit „ (2)“ ergänzt.
   Unfertige Dateien heißen `<name>.part` und werden bei Abbruch gelöscht.
 - Chromium: `showSaveFilePicker` beim Annehmen, Blöcke per `FileSystemWritableFileStream`.
 - Sonst (Firefox, Safari): Speicher wie Stufe 1, mit den Grenzen oben.
 - Bilder bleiben immer im Speicher (Vorschau).
+- Mit Datei-Ziel entfallen Warnung ab 500 MB und Sperre über 2 GB. Der Empfänger hält nie mehr als `size` Bytes
+  an; mehr bricht ab und verwirft das Ziel. Sind alle Bytes da, wird nur noch geschlossen („wird gespeichert …“,
+  kein Abbrechen mehr); danach „gespeichert in Downloads/<name>“ (App) bzw. „gespeichert“ (Chromium), ohne
+  „Speichern“-Knopf.
+- Tatsächliche Rechte der App (`capabilities/default.json`): `fs:allow-open`, `fs:allow-write`,
+  `fs:allow-rename`, `fs:allow-remove` und `fs:allow-exists`, jeweils nur mit Scope `$DOWNLOAD/**`; der Ordner
+  kommt aus `downloadDir()`. Kein eigener Rust-Befehl.
 
 ## Festgelegt nach Prüfung
 

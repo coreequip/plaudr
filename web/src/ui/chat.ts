@@ -43,6 +43,8 @@ export interface ChatOptions {
   transferAction(id: string, a: 'accept' | 'decline' | 'cancel'): void;
   /** Speichern-Dialog (App) bzw. Download (Browser); der Name ist nur ein Vorschlag. */
   save(name: string, blob: Blob): void;
+  /** Annehmen schreibt direkt in eine Datei (Download-Ordner bzw. Speichern-Dialog), nicht in den Speicher. */
+  toDisk(): boolean;
 }
 
 export interface Chat {
@@ -257,7 +259,7 @@ export function initChat(o: ChatOptions): Chat {
   };
 
   // Dateien: Büroklammer, Einfügen und Ablegen auf dem Chat-Bereich.
-  const files = fileEntries({ nameOf, action: (id, a) => o.transferAction(id, a), save: (n, b) => o.save(n, b) });
+  const files = fileEntries({ nameOf, action: (id, a) => o.transferAction(id, a), save: (n, b) => o.save(n, b), toDisk: () => o.toDisk() });
   const sendFiles = (fs: File[]) => {
     if (fs.length === 0) return;
     showError(o.sendFiles(fs, target) ? null : NOBODY_FILE);

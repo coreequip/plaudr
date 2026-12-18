@@ -1,8 +1,13 @@
 import { writeFileSync } from 'node:fs';
-import { expect, test, type Browser, type Download, type Page } from '@playwright/test';
-import { closeContexts, expectMesh, join, newContext, open, openIn, roomHash } from './helpers';
+import { expect, test, type Browser, type BrowserContext, type Download, type Page } from '@playwright/test';
+import { closeContexts, expectMesh, join, newContext, open as openAny, openIn as openInAny, roomHash } from './helpers';
 
 test.afterEach(closeContexts);
+
+// Stufe 1: Annehmen landet im Speicher. Chromium hat showSaveFilePicker (Stufe 2, siehe files-disk.spec.ts);
+// hier wird es entfernt, damit „Speichern“ und Download weiter geprüft werden.
+const open = (browser: Browser, h: string) => openAny(browser, h, { noSavePicker: true });
+const openIn = (ctx: BrowserContext, h: string) => openInAny(ctx, h, { noSavePicker: true });
 
 // Breites Fenster (Voreinstellung 1280 px): Nachrichten stehen neben den Teilnehmern, ohne Tab.
 

@@ -7,7 +7,7 @@ import type { CaptureActivity } from './audio/messages';
 import { cueLength, playSound, presenceCues, type CueId } from './audio/cues';
 import { loadAudioSettings, saveAudioSettings, toggleMuted, type AudioSettings, type VoiceMode } from './audio/settings';
 import { Mesh, type PeerView } from './mesh/mesh';
-import { Transfers } from './mesh/transfers';
+import { Transfers, type TransferView } from './mesh/transfers';
 import { loadOrCreateIdentity, type Identity } from './crypto/identity';
 import { idbIdentityStore } from './crypto/identity-store';
 import { deriveRoom } from './crypto/room-keys';
@@ -306,11 +306,48 @@ async function join(secret: string): Promise<void> {
     for (const f of files) if (transfers.send(f, f.name, to)) sent = true;
     return sent;
   };
+  // Annehmen mit Datei-Ziel (Stufe 2). Im Browser braucht der Speichern-Dialog die Nutzeraktivierung des Klicks:
+  // openSink läuft deshalb synchron hier an, mit der schon geladenen Plattform statt über platformReady.
+  const choosing = new Set<string>();
+  const acceptTransfer = (id: string) => {
+    const v = inViews.get(id);
+    const p = platform;
+    if (!v || v.auto || !p?.openSink) {
+      transfers.accept(id);
+      return;
+    }
+    if (choosing.has(id)) return;
+    choosing.add(id);
+    p.openSink(v.name, v.size).then(
+      (sink) => {
+        choosing.delete(id);
+        if (!sink) {
+          transfers.decline(id);
+          return;
+        }
+        // Während des Dialogs abgelehnt, abgebrochen oder verfallen: Ziel verwerfen.
+        if (inViews.get(id)?.state !== 'offered') {
+          void sink.abort();
+          return;
+        }
+        transfers.accept(id, sink);
+        // Nicht übernommen (etwa nach dem Verlassen): Ziel verwerfen.
+        if (inViews.get(id)?.state === 'offered') void sink.abort();
+      },
+      (err) => {
+        choosing.delete(id);
+        console.warn('[plaudr] Speichern fehlgeschlagen', err);
+        chat.notice('Speichern fehlgeschlagen.');
+        transfers.decline(id);
+      },
+    );
+  };
   const chat = initChat({
     send: (text, to) => mesh.sendMsg(text, to),
     openLink: isDesktop() ? (url) => void platformReady.then((p) => p.openUrl?.(url)) : undefined,
     sendFiles,
-    transferAction: (id, a) => transfers[a](id),
+    transferAction: (id, a) => (a === 'accept' ? acceptTransfer(id) : transfers[a](id)),
+    toDisk: () => !!platform?.openSink,
     save: (fileName, blob) => void platformReady.then((p) => p.saveBlob(fileName, blob)).catch((err) => {
       console.warn('[plaudr] Speichern fehlgeschlagen', err);
       chat.notice('Speichern fehlgeschlagen.');
@@ -394,11 +431,14 @@ async function join(secret: string): Promise<void> {
       refreshStage();
     },
   });
-  // Dateien (Entwurf Dateitransfer, Stufe 1): Einträge im Chat, neue eingehende klingen wie eine Nachricht.
+  // Dateien (Entwurf Dateitransfer, Stufen 1 und 2): Einträge im Chat, neue eingehende klingen wie eine Nachricht.
   const heard = new Set<string>();
+  // Letzter Stand eingehender Übertragungen, für Annehmen mit Ziel.
+  const inViews = new Map<string, TransferView>();
   const transfers = new Transfers({
     mesh,
     onChange: (v) => {
+      if (v.dir === 'in') inViews.set(v.id, v);
       if (v.dir === 'in' && !heard.has(v.id)) {
         heard.add(v.id);
         sound('message');

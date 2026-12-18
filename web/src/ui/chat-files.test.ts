@@ -82,6 +82,32 @@ describe('entryActions', () => {
   });
 });
 
+describe('mit Datei-Ziel (Stufe 2)', () => {
+  test('mit Ziel: 3 GB annehmbar, keine Warnung', () => {
+    const offer3GB = view({ state: 'offered', size: 3 * 1024 * MB });
+    expect(entryActions(offer3GB, true)).toEqual(['accept', 'decline']);
+    expect(offerWarning(3 * 1024 * MB, true)).toBeNull();
+    expect(offerWarning(600 * MB, true)).toBeNull();
+    expect(entryActions(offer3GB, false)).toEqual(['decline']);
+    expect(offerWarning(3 * 1024 * MB, false)).toBe('Zu groß für diesen Browser.');
+  });
+  test('gespeichert: kein Speichern-Knopf, Label nennt den Ort', () => {
+    const app = view({ state: 'done', done: 312 * MB, savedAs: 'Downloads/x (2).zip' });
+    expect(entryActions(app, true)).toEqual([]);
+    expect(transferLabel(app, nameOf)).toBe('312 MB · gespeichert in Downloads/x (2).zip');
+    const web = view({ state: 'done', done: 312 * MB, savedAs: 'x.zip' });
+    expect(entryActions(web, true)).toEqual([]);
+    expect(transferLabel(web, nameOf)).toBe('312 MB · gespeichert');
+  });
+  test('alles empfangen, Ziel wird noch geschrieben: kein Abbrechen mehr', () => {
+    const closing = view({ state: 'running', done: 312 * MB });
+    expect(entryActions(closing, true)).toEqual([]);
+    expect(transferLabel(closing, nameOf)).toBe('312 MB · wird gespeichert …');
+    expect(entryActions(view({ state: 'running', done: 1 }), true)).toEqual(['cancel']);
+    expect(entryActions(view({ state: 'running', size: 0, done: 0 }), true)).toEqual(['cancel']);
+  });
+});
+
 describe('offerWarning', () => {
   test('Warnung nach Größe', () => {
     expect(offerWarning(600 * MB)).toBe('Bleibt im Arbeitsspeicher.');

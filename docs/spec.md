@@ -333,7 +333,7 @@ Tauri 3 ist zum Stand der Spec Alpha; Umstieg erst nach dem stabilen Release.
 ## 10. Phase 2: Dateitransfer
 
 Entwurf und Entscheidungen: `docs/superpowers/specs/2026-12-18-dateitransfer-design.md`.
-Nur zwischen gerade verbundenen Teilnehmern, über WebRTC. Stand: Stufe 1 umgesetzt, Stufe 2 offen.
+Nur zwischen gerade verbundenen Teilnehmern, über WebRTC. Stand: Stufe 1 und Stufe 2 umgesetzt; Handprobe „Datei > 1 GB Browser ↔ App“ offen.
 
 - Fähigkeit `file` im `hello` (`caps: ['screen', 'file']`); ältere Versionen bekommen nichts und
   werden dem Absender genannt.
@@ -347,8 +347,11 @@ Nur zwischen gerade verbundenen Teilnehmern, über WebRTC. Stand: Stufe 1 umgese
   „Annehmen“ / „Ablehnen“. Einfügen (Strg/Cmd+V), Büroklammer, Ablegen auf den Chat.
 - **Stufe 1 (umgesetzt):** Empfang im Speicher, Warnung ab 500 MB, gesperrt ab 2 GB; „Speichern“
   per Download bzw. Dialog in der App. Fortschritt, Abbruch beidseitig, nichts bleibt nach dem Verlassen.
-- **Stufe 2 (offen):** Empfang direkt auf die Platte (App: Download-Ordner, Chromium: Speichern-Dialog
-  als Stream), damit Dateien über 2 GB gehen.
+- **Stufe 2 (umgesetzt):** Annehmen schreibt direkt auf die Platte, ohne Warnung und 2-GB-Sperre.
+  App: Download-Ordner ohne Dialog, unfertig als `<name>.part`, bei Kollision „ (2)“; Anzeige
+  „gespeichert in Downloads/…“. Chromium: Speichern-Dialog beim Annehmen, Blöcke per
+  `FileSystemWritableFileStream`; Dialog abgebrochen = Ablehnen. Firefox und Safari: Speicher wie Stufe 1.
+  Eingefügte Bilder bleiben immer im Speicher (Vorschau). Handprobe „Datei > 1 GB Browser ↔ App“ offen.
 - Kein Fortsetzen nach Verbindungsabbruch.
 - Verschlüsselung: DTLS des DataChannels, an die Identität gebunden wie bei Audio.
 
@@ -363,7 +366,7 @@ Nur zwischen gerade verbundenen Teilnehmern, über WebRTC. Stand: Stufe 1 umgese
 | M4 | Tauri Windows + macOS, globale PTT-Taste, Tray | Installer für beide Plattformen (CI baut beide; Handproben offen) |
 | M5 | GitHub Pages, CSP, PWA | `plaudr.room.ws` live |
 | M6 | Kleine Punkte aus dem Praxistest (Abschnitt 14.1 bis 14.4) | globale Stummtaste, AFK, Töne und Kurznachrichten in Browser und App |
-| P2 | Dateitransfer (Abschnitt 10); Stufe 1 umgesetzt, Stufe 2 offen | Datei > 1 GB zwischen Browser und Desktop übertragen |
+| P2 | Dateitransfer (Abschnitt 10); Stufen 1 und 2 umgesetzt, Handprobe > 1 GB offen | Datei > 1 GB zwischen Browser und Desktop übertragen |
 | P3 | Bildschirmfreigabe aus roomshare (Abschnitt 14.5) | Bildschirm von Browser und App im laufenden Gespräch geteilt |
 
 ## 12. Tests
@@ -471,6 +474,6 @@ Ursprüngliche Notiz:
   Bandbreite im Mesh bei 3 bis 4 Teilnehmern, Übernahme von Code oder nur der Bedienung aus
   roomshare.
 
-### 14.6 Dateitransfer · groß (P2) · Stufe 1 umgesetzt
+### 14.6 Dateitransfer · groß (P2) · Stufen 1 und 2 umgesetzt
 
 Entwurf steht in Abschnitt 10.
