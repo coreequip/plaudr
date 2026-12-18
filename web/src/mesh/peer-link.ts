@@ -105,7 +105,7 @@ export class PeerLink implements PeerLinkLike {
       const m = parseCtl(e.data);
       if (m?.type === 'msg') return o.onMsg?.({ id: m.id, text: m.text, priv: m.priv });
       // Unverändert (etwa der Gleichstand beim Öffnen): nichts melden, sonst zeichnet die Liste ohne Grund neu.
-      if (!m || (m.muted === this.remoteMuted && m.afk === this.remoteAfk && m.screen === this.remoteScreen)) return;
+      if (m?.type !== 'state' || (m.muted === this.remoteMuted && m.afk === this.remoteAfk && m.screen === this.remoteScreen)) return;
       this.remoteMuted = m.muted;
       this.remoteAfk = m.afk;
       this.remoteScreen = m.screen;

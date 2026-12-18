@@ -45,3 +45,21 @@ describe('parseCtl', () => {
     expect(parseCtl(encodeCtl({ type: 'state', muted: true, afk: true, screen: false }))).toEqual({ type: 'state', muted: true, afk: true, screen: false });
   });
 });
+
+describe('Dateitransfer', () => {
+  test('file-offer wird gelesen und geschrieben', () => {
+    const m = { type: 'file-offer', id: 'abcDEF123_-xyz00', name: 'a.zip', size: 12, mime: 'application/zip', priv: false } as const;
+    expect(parseCtl(encodeCtl(m))).toEqual(m);
+  });
+  test('file-offer: kaputte Felder werden verworfen', () => {
+    const ok = { type: 'file-offer', id: 'x1', name: 'a', size: 1, mime: '', priv: false };
+    for (const bad of [{ size: -1 }, { size: 1.5 }, { size: 2 ** 53 }, { name: '' }, { name: 'a'.repeat(256) }, { id: '' }, { id: 'a/b' }, { id: 'a'.repeat(33) }, { mime: 'x'.repeat(128) }])
+      expect(parseCtl(JSON.stringify({ ...ok, ...bad }))).toBeNull();
+    expect(parseCtl(JSON.stringify(ok))).toEqual({ ...ok, mime: 'application/octet-stream' });
+  });
+  test('file-accept und file-cancel', () => {
+    expect(parseCtl('{"type":"file-accept","id":"x1"}')).toEqual({ type: 'file-accept', id: 'x1' });
+    expect(parseCtl('{"type":"file-cancel","id":"x1"}')).toEqual({ type: 'file-cancel', id: 'x1' });
+    expect(parseCtl('{"type":"file-accept"}')).toBeNull();
+  });
+});
