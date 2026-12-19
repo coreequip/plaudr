@@ -43,8 +43,8 @@ describe('Oberflächen-Einstellungen', () => {
   });
   it('speichert und lädt einen Rundlauf', () => {
     const s = fake();
-    savePrefs({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz', screenMode: 'motion' }, s);
-    expect(loadPrefs(s)).toEqual({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz', screenMode: 'motion' });
+    savePrefs({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz', screenMode: 'motion', history: false, historyDays: 90 }, s);
+    expect(loadPrefs(s)).toEqual({ theme: 'dark', hue: 200, autoJoin: false, sounds: 'holz', screenMode: 'motion', history: false, historyDays: 90 });
   });
   it('schluckt Fehler beim Speichern', () => {
     const wirft = { setItem: () => { throw new Error('voll'); } } as unknown as Storage;
@@ -70,5 +70,19 @@ describe('gesperrtes localStorage', () => {
       expect(loadPrefs()).toEqual(DEFAULT_PREFS);
       expect(() => savePrefs(DEFAULT_PREFS)).not.toThrow();
     });
+  });
+});
+
+describe('Chat-Verlauf-Einstellungen', () => {
+  it('Standard: an, 30 Tage', () => {
+    const p = loadPrefs(fake());
+    expect(p.history).toBe(true);
+    expect(p.historyDays).toBe(30);
+  });
+  it('gültige Aufbewahrung bleibt, Unbekanntes wird 30, Nicht-Boolean wird an', () => {
+    expect(loadPrefs(fake('{"historyDays":0}')).historyDays).toBe(0);
+    expect(loadPrefs(fake('{"historyDays":45}')).historyDays).toBe(30);
+    expect(loadPrefs(fake('{"history":"ja"}')).history).toBe(true);
+    expect(loadPrefs(fake('{"history":false}')).history).toBe(false);
   });
 });

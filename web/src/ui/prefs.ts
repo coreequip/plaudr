@@ -1,4 +1,5 @@
 import { SOUND_STYLES, type SoundStyle } from '../audio/cues';
+import { HISTORY_DAYS, type HistoryDays } from '../history/record';
 import { SCREEN_MODES, type ScreenMode } from '../mesh/screen';
 
 export interface UiPrefs {
@@ -9,9 +10,13 @@ export interface UiPrefs {
   sounds: SoundStyle;
   /** Voreinstellung der Bildschirmfreigabe (Spec §14.5). */
   screenMode: ScreenMode;
+  /** Chat-Verlauf auf dem Gerät mitschreiben. */
+  history: boolean;
+  /** Aufbewahrung in Tagen, 0 = nie löschen. */
+  historyDays: HistoryDays;
 }
 
-export const DEFAULT_PREFS: UiPrefs = { theme: 'system', hue: null, autoJoin: true, sounds: 'glas', screenMode: 'text' };
+export const DEFAULT_PREFS: UiPrefs = { theme: 'system', hue: null, autoJoin: true, sounds: 'glas', screenMode: 'text', history: true, historyDays: 30 };
 
 const KEY = 'plaudr.ui';
 const THEMES: readonly UiPrefs['theme'][] = ['system', 'light', 'dark'];
@@ -39,6 +44,8 @@ export function loadPrefs(storage?: Storage): UiPrefs {
     autoJoin: typeof raw.autoJoin === 'boolean' ? raw.autoJoin : d.autoJoin,
     sounds: SOUND_STYLES.includes(raw.sounds as SoundStyle) ? (raw.sounds as SoundStyle) : d.sounds,
     screenMode: SCREEN_MODES.includes(raw.screenMode as ScreenMode) ? (raw.screenMode as ScreenMode) : d.screenMode,
+    history: typeof raw.history === 'boolean' ? raw.history : d.history,
+    historyDays: HISTORY_DAYS.includes(raw.historyDays as HistoryDays) ? (raw.historyDays as HistoryDays) : d.historyDays,
   };
 }
 
