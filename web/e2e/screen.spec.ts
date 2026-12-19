@@ -98,7 +98,8 @@ test('zwei teilen gleichzeitig: Chips schalten um, Ton läuft weiter', async ({ 
   await share(a);
   await share(b);
   await expectSees(c, 'Bert teilt');
-  await expect(c.locator('#stage-chips .stage-chip')).toHaveText(['Anna', 'Bert']);
+  // Die Reihenfolge der Chips folgt der Teilnehmerliste; bei C entscheidet, wessen Angebot zuerst ankommt.
+  await expect.poll(async () => (await c.locator('#stage-chips .stage-chip').allTextContents()).sort()).toEqual(['Anna', 'Bert']);
   await c.locator('#stage-chips .stage-chip', { hasText: 'Anna' }).click();
   await expect(c.locator('#stage-who')).toHaveText('Anna teilt');
   await expect(c.locator('#stage-chips [aria-pressed="true"]')).toHaveText('Anna');
