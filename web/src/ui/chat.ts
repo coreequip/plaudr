@@ -145,6 +145,8 @@ export function initChat(o: ChatOptions): Chat {
     toggle.title = open ? 'Zurück zu den Teilnehmern' : 'Nachrichten';
     if (open) count = 0;
     showUnread();
+    // Verborgen hält die Liste keine Scrollposition: beim Öffnen ans Ende, zur neuesten Nachricht.
+    if (open) list.scrollTop = list.scrollHeight;
     if (!open) closeMenu?.();
   };
   const setTarget = (id: string | null) => {
@@ -488,6 +490,9 @@ export function initChat(o: ChatOptions): Chat {
       insertPast(entries, firstLive);
       empty.hidden = true;
       setMore(more);
+      // Erster Verlauf beim Betreten: ans Ende, nicht beim ältesten Eintrag stehen bleiben („Frühere anzeigen“ hält
+      // dagegen die Position, siehe insertPast).
+      list.scrollTop = list.scrollHeight;
     },
     dispose() {
       disposed = true;

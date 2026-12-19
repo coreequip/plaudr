@@ -75,6 +75,44 @@ test('Verlauf: beim Neubetreten gedimmt da, zählt nicht als ungelesen, ganz lö
   await expectNoPast(a);
 });
 
+test('Verlauf: schmal steht beim Öffnen der Nachrichten der neueste Eintrag im Bild', async ({ browser }) => {
+  const { a, b } = await pair(browser, 'verlaufende');
+  await say(a, 'neueste');
+  await expect.poll(() => live(b).allTextContents()).toEqual(['neueste']);
+  // Viele ältere Einträge direkt in den Speicher, damit die Liste überläuft (Raum aus dem eben gespeicherten).
+  await expect.poll(() => a.evaluate(() => new Promise<number>((resolve) => {
+    const r = indexedDB.open('plaudr-history');
+    r.onsuccess = () => {
+      const g = r.result.transaction('entries').objectStore('entries').count();
+      g.onsuccess = () => { resolve(g.result); r.result.close(); };
+    };
+  }))).toBe(1);
+  await a.evaluate(() => new Promise<void>((resolve, reject) => {
+    const r = indexedDB.open('plaudr-history');
+    r.onsuccess = () => {
+      const db = r.result;
+      const t = db.transaction('entries', 'readwrite');
+      const s = t.objectStore('entries');
+      const g = s.getAll();
+      g.onsuccess = () => {
+        const { roomId, ts } = g.result[0] as { roomId: string; ts: number };
+        for (let i = 0; i < 60; i++) {
+          s.put({ key: `${roomId}:m:alt${i}`, roomId, ts: ts - 60_000 + i * 100, mine: false, who: 'Bert', priv: false, toName: null, text: `alt ${i}` });
+        }
+      };
+      t.oncomplete = () => { db.close(); resolve(); };
+      t.onerror = () => reject(t.error);
+    };
+  }));
+
+  await rejoin(a);
+  await expect(past(a)).toHaveCount(61);
+  await a.click('#chat-toggle');
+  await expect(past(a).last()).toHaveText(/neueste/);
+  await expect(past(a).last()).toBeInViewport();
+  await expect(past(a).first()).not.toBeInViewport();
+});
+
 test('Verlauf: gesendetes Bild ist nach dem Neubetreten als Vorschau da', async ({ browser }) => {
   const { a, b } = await pair(browser, 'verlaufbild');
   await a.setInputFiles('#chat-file', { name: 'punkt.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1X1, 'base64') });
