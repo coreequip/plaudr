@@ -284,6 +284,8 @@ async function join(secret: string): Promise<void> {
     fetchIceServers(TURN_URL),
     deriveRoom(secret),
   ]);
+  /** Gesetzt, sobald das Gespräch verlassen wird (siehe leaveCall); früh deklariert, weil Rückrufe davor es lesen. */
+  let left: Promise<void> | null = null;
   // Verlauf (Entwurf Chat-Verlauf): Nachrichten und beendete Übertragungen dieses Raums mitschreiben. Ein Fehler
   // meldet sich einmal je Gespräch im Chat, das Gespräch läuft weiter.
   const recorded = new Set<string>();
@@ -495,7 +497,7 @@ async function join(secret: string): Promise<void> {
     onMsg: (from, m) => {
       const peer = mesh.peers().find((p) => p.peerId === from);
       chat.received(peer, m);
-      record(msgEntry(roomId, m.id, Date.now(), { mine: false, who: peer?.name || 'Unbekannt', priv: m.priv, toName: null, text: m.text }));
+      record(msgEntry(roomId, m.id, Date.now(), { mine: false, who: peer?.name || nameOf(from), priv: m.priv, toName: null, text: m.text }));
       sound('message');
     },
     onFile: (from, m) => transfers.onFileCtl(from, m),
@@ -635,7 +637,6 @@ async function join(secret: string): Promise<void> {
   });
 
   // „‹“ und „Verlassen“ tun dasselbe: raus aus dem Raum, zurück zu den Räumen (ohne Fragment, also kein Auto-Beitritt).
-  let left: Promise<void> | null = null;
   const leaveCall = () =>
     (left ??= (async () => {
       clearInterval(speakingTimer);

@@ -94,7 +94,14 @@ test('Verlauf: ausgeschaltet wird nichts gespeichert', async ({ browser }) => {
   await a.click('#settings-back');
   await say(a, 'nicht merken');
   await expect.poll(() => live(b).allTextContents()).toEqual(['nicht merken']);
+  await say(b, 'auch nicht');
+  await expect.poll(() => live(a).allTextContents()).toEqual(['nicht merken', 'auch nicht']);
 
+  // Nichts geschrieben: Belegung leer, und auch wieder eingeschaltet kommt beim Neubetreten nichts.
+  await openSettings(a);
+  await expect(a.locator('#history-usage')).toHaveText('Noch kein Verlauf gespeichert.');
+  await a.check('#history-on');
+  await a.click('#settings-back');
   await rejoin(a);
   await expectNoPast(a);
 });
