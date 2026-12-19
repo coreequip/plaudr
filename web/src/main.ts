@@ -310,10 +310,15 @@ async function join(secret: string): Promise<void> {
   const peerNames = new Map<string, string>();
   const nameOf = (id: string | undefined) => (id && peerNames.get(id)) || 'Unbekannt';
   const recordedTransfers = new Set<string>();
+  // Zeit, zu der eine Übertragung zuerst auftauchte: So steht ein Bild im Verlauf dort, wo es angeboten wurde, nicht
+  // hinter den Nachrichten, die während der Übertragung kamen.
+  const transferSeen = new Map<string, number>();
   const recordTransfer = (v: TransferView) => {
+    let ts = transferSeen.get(v.id);
+    if (ts === undefined) transferSeen.set(v.id, (ts = Date.now()));
     if (recordedTransfers.has(v.id)) return;
     const out = v.dir === 'out';
-    const e = transferEntry(roomId, Date.now(), v, out ? 'du' : nameOf(v.peers[0]), out && v.priv ? nameOf(v.peers[0]) : null);
+    const e = transferEntry(roomId, ts, v, out ? 'du' : nameOf(v.peers[0]), out && v.priv ? nameOf(v.peers[0]) : null);
     if (!e) return;
     recordedTransfers.add(v.id);
     record(e);
@@ -497,7 +502,8 @@ async function join(secret: string): Promise<void> {
     onMsg: (from, m) => {
       const peer = mesh.peers().find((p) => p.peerId === from);
       chat.received(peer, m);
-      record(msgEntry(roomId, m.id, Date.now(), { mine: false, who: peer?.name || nameOf(from), priv: m.priv, toName: null, text: m.text }));
+      // Die ID wählt der Absender: mit seiner peerId davor überschreibt niemand fremde Einträge.
+      record(msgEntry(roomId, `${from}:${m.id}`, Date.now(), { mine: false, who: peer?.name || nameOf(from), priv: m.priv, toName: null, text: m.text }));
       sound('message');
     },
     onFile: (from, m) => transfers.onFileCtl(from, m),
