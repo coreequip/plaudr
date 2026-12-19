@@ -2,7 +2,9 @@ import { MSG_MAX } from '../mesh/ctl';
 import type { PeerView } from '../mesh/mesh';
 import type { MsgBody } from '../mesh/peer-link';
 import type { TransferView } from '../mesh/transfers';
-import { fileEntries, filesFromClipboard, pasteName, pasteSendsFiles } from './chat-files';
+import { formatSize } from '../mesh/file-transfer';
+import type { HistoryEntry } from '../history/store';
+import { fileEntries, filesFromClipboard, pasteName, pasteSendsFiles, saveName, showLightbox } from './chat-files';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -33,6 +35,25 @@ export function msgTag(m: { mine: boolean; priv: boolean; toName: string | null 
   return m.mine ? `nur an ${m.toName ?? 'Unbekannt'}` : 'nur an dich';
 }
 
+/** Trenner im Verlauf: „Gespräch vom 17.12.“ */
+export function dayLabel(ts: number): string {
+  return `Gespräch vom ${new Date(ts).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}`;
+}
+
+/** Kalendertag (Ortszeit) als Schlüssel, um Tageswechsel zu erkennen. */
+function dayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+const OUTCOME_TEXT: Record<NonNullable<HistoryEntry['file']>['outcome'], string> = {
+  sent: 'gesendet',
+  received: 'empfangen',
+  declined: 'abgelehnt',
+  cancelled: 'abgebrochen',
+  failed: 'fehlgeschlagen',
+};
+
 export interface ChatOptions {
   /** Sendet an alle (null) oder einen; liefert, wer sie bekommen hat. */
   send(text: string, to: string | null): string[];
@@ -57,6 +78,8 @@ export interface Chat {
   transfer(v: TransferView): void;
   /** Hinweiszeile im Verlauf. */
   notice(text: string): void;
+  /** Setzt Verlauf über die bisherigen Einträge; `more` lädt Älteres oder liefert [] (dann verschwindet der Knopf). */
+  history(entries: HistoryEntry[], more: (() => Promise<HistoryEntry[]>) | null): void;
   /** Beim Verlassen: Vorschauen freigeben. */
   dispose(): void;
 }
@@ -178,7 +201,7 @@ export function initChat(o: ChatOptions): Chat {
   };
 
   /** Eintrag mit Kopf (Name, Zeit, Zusatz), wie bei Kurznachrichten. */
-  const entry = (who: string, tag: string, mine: boolean) => {
+  const entry = (who: string, tag: string, mine: boolean, ts?: number) => {
     const li = document.createElement('li');
     li.className = mine ? 'msg mine' : 'msg';
     const head = document.createElement('div');
@@ -188,7 +211,7 @@ export function initChat(o: ChatOptions): Chat {
     name.textContent = who;
     const time = document.createElement('span');
     time.className = 'msg-time';
-    time.textContent = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    time.textContent = new Date(ts ?? Date.now()).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     head.append(name, time);
     if (tag) {
       const t = document.createElement('span');
@@ -210,8 +233,9 @@ export function initChat(o: ChatOptions): Chat {
     showUnread();
   };
 
-  const add = (who: string, text: string, tag: string, mine: boolean) => {
-    const { li, head } = entry(who, tag, mine);
+  /** Nachrichteneintrag mit „Kopieren“ und Links; ts nur für Einträge aus dem Verlauf. */
+  const message = (who: string, text: string, tag: string, mine: boolean, ts?: number) => {
+    const { li, head } = entry(who, tag, mine, ts);
     const copy = document.createElement('button');
     copy.type = 'button';
     copy.className = 'msg-copy';
@@ -255,7 +279,107 @@ export function initChat(o: ChatOptions): Chat {
       for (const m of list.querySelectorAll('.msg.tapped')) m.classList.remove('tapped');
       li.classList.toggle('tapped', on);
     });
-    show(li);
+    return li;
+  };
+  const add = (who: string, text: string, tag: string, mine: boolean) => show(message(who, text, tag, mine));
+
+  // Verlauf vom Gerät: gedimmte Einträge mit Tagestrennern vor allen Live-Einträgen.
+  let disposed = false;
+  const historyUrls: string[] = [];
+  let moreRow: HTMLLIElement | null = null;
+  const pastEntry = (h: HistoryEntry): HTMLLIElement => {
+    const tag = msgTag({ mine: h.mine, priv: h.priv, toName: h.toName });
+    if (h.text !== undefined && !h.file) {
+      const li = message(h.who, h.text, tag, h.mine, h.ts);
+      li.classList.add('past');
+      return li;
+    }
+    const { li } = entry(h.who, tag, h.mine, h.ts);
+    li.classList.add('past', 'file');
+    const f = h.file;
+    const line = el('div', 'file-row', f ? `📄 ${f.name} · ${formatSize(f.size)} · ${OUTCOME_TEXT[f.outcome]}` : '');
+    li.append(line);
+    if (f && h.image) {
+      const blob = h.image;
+      const url = URL.createObjectURL(blob);
+      historyUrls.push(url);
+      const img = new Image();
+      img.className = 'file-preview';
+      img.alt = f.name;
+      img.src = url;
+      // Wie bei Live-Bildern: nur was dekodiert, wird als Bild gezeigt; sonst bleibt die Dateizeile.
+      img.decode().then(
+        () => {
+          if (disposed) return;
+          const open = () => showLightbox(url, () => o.save(saveName(f.name, f.mime, true), blob), img);
+          img.tabIndex = 0;
+          img.onclick = open;
+          img.onkeydown = (k) => {
+            if (k.key !== 'Enter' && k.key !== ' ') return;
+            k.preventDefault();
+            open();
+          };
+          const box = el('div', 'file-preview-box');
+          box.append(img);
+          line.replaceWith(box);
+        },
+        () => {},
+      );
+    }
+    return li;
+  };
+  const isPast = (n: Element) => n.classList.contains('past') || n.classList.contains('msg-day');
+  /** Fügt die Einträge (älteste zuerst) vor `ref` ein, mit Trenner vor jedem neuen Kalendertag. */
+  const insertPast = (entries: HistoryEntry[], ref: Element | null) => {
+    const sorted = [...entries].sort((a, b) => a.ts - b.ts);
+    // Beginnt der bisher älteste Tag im neuen Stapel zu enden, trägt der Stapel den Trenner: den alten entfernen.
+    const oldest = list.querySelector<HTMLElement>(':scope > .msg-day');
+    if (oldest && ref === oldest && sorted.length > 0 && oldest.dataset.day === dayKey(sorted[sorted.length - 1].ts)) {
+      ref = oldest.nextElementSibling;
+      oldest.remove();
+    }
+    const nodes: HTMLElement[] = [];
+    let day = '';
+    for (const h of sorted) {
+      const k = dayKey(h.ts);
+      if (k !== day) {
+        day = k;
+        const sep = el('li', 'msg-day', dayLabel(h.ts));
+        sep.dataset.day = k;
+        nodes.push(sep);
+      }
+      nodes.push(pastEntry(h));
+    }
+    // Position halten: vom unteren Rand aus gemessen bleibt die Ansicht stehen.
+    const below = list.scrollHeight - list.scrollTop;
+    for (const n of nodes) list.insertBefore(n, ref);
+    list.scrollTop = list.scrollHeight - below;
+  };
+  const setMore = (more: (() => Promise<HistoryEntry[]>) | null) => {
+    moreRow?.remove();
+    moreRow = null;
+    if (!more) return;
+    const row = document.createElement('li');
+    row.className = 'chat-more-row';
+    const btn = el('button', 'chat-more', 'Frühere anzeigen');
+    btn.type = 'button';
+    btn.onclick = async () => {
+      btn.disabled = true;
+      let older: HistoryEntry[] = [];
+      try {
+        older = await more();
+      } catch {
+        btn.disabled = false;
+        return;
+      }
+      if (disposed) return;
+      if (older.length === 0) return setMore(null);
+      insertPast(older, list.querySelector(':scope > .msg-day, :scope > .past') ?? row.nextElementSibling);
+      btn.disabled = false;
+    };
+    row.append(btn);
+    list.prepend(row);
+    moreRow = row;
   };
 
   // Dateien: Büroklammer, Einfügen und Ablegen auf dem Chat-Bereich.
@@ -353,7 +477,18 @@ export function initChat(o: ChatOptions): Chat {
       const li = el('li', 'msg-notice', text);
       show(li);
     },
+    history(entries, more) {
+      if (entries.length === 0) return setMore(null);
+      // Live-Einträge können schon da sein: der Verlauf kommt vor den ersten, die nicht dazugehören.
+      const firstLive = [...list.children].find((n) => !isPast(n) && !n.classList.contains('chat-more-row')) ?? null;
+      insertPast(entries, firstLive);
+      empty.hidden = true;
+      setMore(more);
+    },
     dispose() {
+      disposed = true;
+      for (const u of historyUrls) URL.revokeObjectURL(u);
+      historyUrls.length = 0;
       files.dispose();
     },
     peersChanged(next) {

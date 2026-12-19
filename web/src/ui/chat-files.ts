@@ -106,7 +106,7 @@ const FINAL = ['done', 'declined', 'cancelled', 'incomplete', 'expired'];
 /** Großansicht: ein gemeinsames Element; schließt per Klick daneben oder Escape. */
 let closeLightbox: (() => void) | null = null;
 let lightboxGuard = false;
-function showLightbox(url: string, save: () => void, from: HTMLElement): void {
+export function showLightbox(url: string, save: () => void, from: HTMLElement): void {
   const box = document.getElementById('chat-lightbox') as HTMLElement;
   const img = box.querySelector('img') as HTMLImageElement;
   const btn = box.querySelector('button') as HTMLButtonElement;

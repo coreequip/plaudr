@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { linkParts, msgTag, recipientText } from './chat';
+import { dayLabel, linkParts, msgTag, recipientText } from './chat';
 
 describe('linkParts', () => {
   test('trennt Links vom Text, Satzzeichen am Ende gehören nicht dazu', () => {
@@ -30,5 +30,11 @@ describe('recipientText', () => {
   test('nennt im Knopf und im Feld, an wen die Nachricht geht', () => {
     expect(recipientText(null)).toEqual({ button: 'Empfänger: alle', placeholder: 'Nachricht an alle' });
     expect(recipientText('Cem')).toEqual({ button: 'Empfänger: nur Cem', placeholder: 'Nachricht nur an Cem' });
+  });
+});
+
+describe('dayLabel', () => {
+  test('Tag und Monat auf Deutsch', () => {
+    expect(dayLabel(new Date(2026, 11, 17, 9).getTime())).toBe('Gespräch vom 17.12.');
   });
 });
