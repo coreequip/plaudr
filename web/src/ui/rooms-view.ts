@@ -8,6 +8,8 @@ export interface RoomsViewOptions {
   open: (secret: string) => void;
   create: () => void;
   settings: () => void;
+  /** Raum wurde aus der Liste entfernt (sein Verlauf geht mit). */
+  removed(secret: string): void;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -59,6 +61,7 @@ export function initRoomsView(o: RoomsViewOptions): { render(): void } {
       remove.onclick = () => {
         editing = null;
         o.setRooms(removeRoom(o.rooms(), e.secret));
+        o.removed(e.secret);
         render();
       };
       li.append(label, row, remove);

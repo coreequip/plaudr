@@ -9,7 +9,7 @@ Erreichbar im Browser unter `https://plaudr.room.ws` und als schlanker Desktop-C
 für Windows und macOS. Signaling über den bestehenden Pub/Sub-Server room_ws
 (`wss://live.room.ws`), TURN über das vorhandene coturn (`/turn`-Endpoint).
 
-**Nicht-Ziele:** Gruppen über 6 Personen, Kamera-Video, dauerhafter Textchat (mit Verlauf),
+**Nicht-Ziele:** Gruppen über 6 Personen, Kamera-Video, dauerhafter Textchat (Verlauf auf dem Server; lokal siehe 14.4),
 Aufzeichnung, serverseitige Nutzerverwaltung. Bildschirmfreigabe ist seit dem Praxistest
 vom 2026-12-06 als späterer Meilenstein vorgesehen (Abschnitt 14).
 
@@ -437,8 +437,8 @@ Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
 - An den Raum: an alle Peers senden. An eine Person: nur über deren Kanal, `priv: true` markiert es
   beim Empfänger als „nur an dich“. Bekommt sie niemand (allein, Kanal noch zu), steht ein Hinweis da und
   der Text bleibt im Feld.
-- Flüchtig: kein Verlauf, nichts gespeichert, weg beim Verlassen. Wer später kommt, sieht
-  frühere Nachrichten nicht (damit kein dauerhafter Textchat, siehe Nicht-Ziele).
+- Kein Server-Verlauf: Wer später kommt, sieht frühere Nachrichten nicht (damit kein dauerhafter
+  Textchat, siehe Nicht-Ziele). Jedes Gerät kann aber selbst mitschreiben, siehe „Verlauf“.
 - Oberfläche: Nachrichten als Tab. Der Knopf rechts neben „Im Raum“ (Sprechblase) tauscht die
   Teilnehmerkarten gegen die Nachrichten; oben stehen dann kleine Avatare mit Sprechring und
   „Bert spricht · 2 im Raum“. Ungelesenes zählt ein roter Punkt am Knopf, dazu der Ton „Nachricht“.
@@ -451,6 +451,21 @@ Vorschlag für den einfachsten Weg, Text und Links auszutauschen:
   `tauri-plugin-opener` im Standardbrowser. plaudr meldet sich dabei für kein Schema an; die Rechte erlauben
   nur http und https.
 - Länge begrenzt (Vorschlag 2000 Zeichen); längeres geht über Dateitransfer (P2).
+
+**Verlauf** (Entwurf: `docs/superpowers/specs/2026-12-19-chatverlauf-design.md`): Jedes Gerät schreibt die
+Nachrichten seiner Räume lokal in IndexedDB mit, im Browser wie in der App; der Server bekommt nichts, die
+anderen erfahren nichts davon. Standardmäßig an, abschaltbar in den Einstellungen („Chat-Verlauf“).
+
+- Gespeichert je Raum (Schlüssel ist die `roomId`, nie das Raumgeheimnis): eigene und empfangene
+  Nachrichten, auch private, mit Zeit, Absendername und Empfänger; Inline-Bilder als Blob; andere Dateien nur
+  als Zeile mit Name, Größe und Ausgang, ohne Inhalt. Hinweiszeilen nicht. Unverschlüsselt.
+- Beim Betreten stehen die letzten 300 Einträge gedimmt über dem neuen Gespräch, mit Trennern „Gespräch vom
+  17.12.“; „Frühere anzeigen“ lädt die nächsten 300. Der Verlauf zählt nicht als ungelesen.
+- Aufräumen nach 7, 30 (Standard) oder 90 Tagen oder nie, beim Start und danach täglich. Die Einstellungen
+  zeigen die Belegung und löschen Älteres oder alles; einen Raum aus der Liste entfernen löscht seinen
+  Verlauf.
+- Speicherfehler oder kein IndexedDB: einmal je Gespräch „Der Verlauf konnte nicht gespeichert werden.“,
+  das Gespräch läuft weiter.
 
 ### 14.5 Bildschirmfreigabe aus roomshare · groß (P3) · umgesetzt
 

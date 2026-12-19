@@ -310,6 +310,19 @@
             <label id="autostart-row" class="check set-check" hidden><input id="autostart" type="checkbox" aria-describedby="autostart-error" /> Beim Anmelden starten (im Tray)</label>
             <span id="autostart-error" class="field-error" role="alert" hidden></span>
           </section>
+
+          <section class="set-card" aria-labelledby="set-history">
+            <span id="set-history" class="section-label">CHAT-VERLAUF</span>
+            <label class="check set-check"><input id="history-on" type="checkbox" /> Verlauf auf diesem Gerät speichern</label>
+            <label class="set-row">Automatisch löschen nach
+              <select id="history-days"><option value="7">7 Tagen</option><option value="30">30 Tagen</option>
+              <option value="90">90 Tagen</option><option value="0">nie</option></select></label>
+            <span id="history-usage" class="hint"></span>
+            <div class="row">
+              <button id="history-prune" class="tall grow-1"></button>
+              <button id="history-clear" class="tall grow-1">Ganzen Verlauf löschen</button>
+            </div>
+          </section>
         </div>
         <footer class="foot settings-foot">
           <a href="https://github.com/coreequip/plaudr" rel="noopener">Quellcode</a> unter AGPL-3.0

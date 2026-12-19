@@ -8,6 +8,9 @@ import { recordKey } from '../platform/shortcut';
 import { playSound, SOUND_STYLES } from '../audio/cues';
 import { SCREEN_MODES } from '../mesh/screen';
 import { fingerprintWords } from '../crypto/words';
+import { formatSize } from '../mesh/file-transfer';
+import { HISTORY_DAYS, type HistoryDays } from '../history/record';
+import type { HistoryUsage } from '../history/store';
 import { mountBackupPanel, showBackupState } from './backup-panel';
 import type { UiPrefs } from './prefs';
 import { accentFor } from './theme';
@@ -39,6 +42,8 @@ export interface SettingsOptions {
   muteShortcut(): Shortcut | null;
   /** Beim Anmelden starten; null im Browser. */
   autostart(): Autostart | null;
+  /** Chat-Verlauf auf dem Gerät: Belegung und Löschen von Hand. */
+  history(): { usage(): Promise<HistoryUsage>; prune(days: number): Promise<void>; clearAll(): Promise<void> };
   back(): void;
 }
 
@@ -91,6 +96,15 @@ export const AUTOSTART_READ_FAILED = 'Ob plaudr beim Anmelden startet, ließ sic
 export const AUTOSTART_SET_FAILED = 'Das System hat den Start beim Anmelden nicht übernommen.';
 
 const pct = (t: number) => `${Math.round(t * 100)} %`;
+
+/** „Belegt: 34 MB in 6 Räumen“; ohne Einträge ein Hinweis. */
+export function historyUsageText(u: HistoryUsage): string {
+  if (u.rooms === 0) return 'Noch kein Verlauf gespeichert.';
+  return `Belegt: ${formatSize(u.bytes)} in ${u.rooms === 1 ? '1 Raum' : `${u.rooms} Räumen`}`;
+}
+
+/** Tage für „Älter als N Tage löschen“: die Auswahl, bei „nie“ 30. */
+export const pruneDays = (d: HistoryDays): number => (d === 0 ? 30 : d);
 const THEMES: UiPrefs['theme'][] = ['system', 'light', 'dark'];
 
 /** Bildschirm „Einstellungen“ (Spec §7): Push-to-Talk-Hinweis, Mikrofon, Darstellung, Identität, Start. */
@@ -140,6 +154,21 @@ export function initSettings(o: SettingsOptions): SettingsView {
     $<HTMLInputElement>('auto-join').checked = p.autoJoin;
     for (const t of SOUND_STYLES) $(`sound-${t}`).setAttribute('aria-pressed', String(p.sounds === t));
     for (const m of SCREEN_MODES) $(`screen-${m}`).setAttribute('aria-pressed', String(p.screenMode === m));
+    $<HTMLInputElement>('history-on').checked = p.history;
+    $<HTMLSelectElement>('history-days').value = String(p.historyDays);
+    $('history-prune').textContent = `Älter als ${pruneDays(p.historyDays)} Tage löschen`;
+  };
+
+  // Belegung des Verlaufs; eine ältere Abfrage überschreibt keine neuere.
+  let usageToken = 0;
+  const renderUsage = () => {
+    const token = ++usageToken;
+    void o.history().usage().catch(() => ({ bytes: 0, rooms: 0 })).then((u) => {
+      if (token === usageToken) $('history-usage').textContent = historyUsageText(u);
+    });
+  };
+  const historyDelete = (run: () => Promise<void>) => {
+    void run().catch((err) => console.warn('[plaudr] Verlauf nicht gelöscht', err)).then(renderUsage);
   };
 
   const renderAudio = () => {
@@ -243,6 +272,15 @@ export function initSettings(o: SettingsOptions): SettingsView {
     };
   }
   $<HTMLInputElement>('auto-join').onchange = (e) => setPrefs({ autoJoin: (e.target as HTMLInputElement).checked });
+  $<HTMLInputElement>('history-on').onchange = (e) => setPrefs({ history: (e.target as HTMLInputElement).checked });
+  $<HTMLSelectElement>('history-days').onchange = (e) => {
+    const d = Number((e.target as HTMLSelectElement).value) as HistoryDays;
+    if (!HISTORY_DAYS.includes(d)) return;
+    setPrefs({ historyDays: d });
+    renderPrefs();
+  };
+  $('history-prune').onclick = () => historyDelete(() => o.history().prune(pruneDays(prefs.historyDays)));
+  $('history-clear').onclick = () => historyDelete(() => o.history().clearAll());
 
   // Leer wird nicht übernommen: dann steht wieder der gespeicherte Name da.
   nameInput.onchange = () => {
@@ -331,6 +369,7 @@ export function initSettings(o: SettingsOptions): SettingsView {
       renderPeerWords();
       for (const p of pickers) p.show();
       renderAutostart();
+      renderUsage();
       nameInput.value = o.name();
       $('settings-name-hint').hidden = !o.inCall();
       done.hidden = true;

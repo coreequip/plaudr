@@ -66,6 +66,8 @@ export interface ChatOptions {
   save(name: string, blob: Blob): void;
   /** Annehmen schreibt direkt in eine Datei (Download-Ordner bzw. Speichern-Dialog), nicht in den Speicher. */
   toDisk(): boolean;
+  /** Eigene Nachricht ist bei mindestens einem angekommen (für den Verlauf). */
+  onSent?(text: string, to: string | null, toName: string | null): void;
 }
 
 export interface Chat {
@@ -453,7 +455,9 @@ export function initChat(o: ChatOptions): Chat {
     const got = o.send(text, target);
     if (got.length === 0) return showError(NOBODY);
     showError(null);
-    add('du', text, msgTag({ mine: true, priv: target !== null, toName: target && nameOf(target) }), true);
+    const toName = target && nameOf(target);
+    add('du', text, msgTag({ mine: true, priv: target !== null, toName }), true);
+    o.onSent?.(text, target, toName);
     input.value = '';
   };
 

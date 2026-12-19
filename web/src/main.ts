@@ -11,6 +11,9 @@ import { Transfers, type TransferView } from './mesh/transfers';
 import { loadOrCreateIdentity, type Identity } from './crypto/identity';
 import { idbIdentityStore } from './crypto/identity-store';
 import { deriveRoom } from './crypto/room-keys';
+import { openHistory, type HistoryEntry, type HistoryStore } from './history/store';
+import { DAY_MS, msgEntry, pruneBefore, transferEntry } from './history/record';
+import { randomBase64url } from './util/base64url';
 import { buildLink, createRoomSecret, secretFromHash } from './room/link';
 import { autoJoinTarget } from './room/auto-join';
 import { canJoin, needsBackup } from './room/join-rule';
@@ -62,6 +65,22 @@ const JOIN_QUIET_MS = 3000;
 const CONTACTS_KEY = 'plaudr.contacts';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = idbIdentityStore();
+/** Chat-Verlauf auf dem Gerät, einer je Seite; öffnet sich nie mit Fehler (ohne IndexedDB ein Speicher ohne Wirkung). */
+const historyReady: Promise<HistoryStore> = openHistory();
+/** Laufende Löschaufträge; die Belegung in den Einstellungen wartet darauf. */
+let historyPending: Promise<unknown> = Promise.resolve();
+const historyOp = (run: (h: HistoryStore) => Promise<void>): Promise<void> => {
+  const p = historyReady.then(run);
+  historyPending = historyPending.then(() => p).catch(() => {});
+  return p;
+};
+let historyPersisted = false;
+/** Räumt nach der Einstellung auf; bei „nie“ nichts. */
+function pruneHistory(): void {
+  const before = pruneBefore(loadPrefs().historyDays, Date.now());
+  if (before === null) return;
+  void historyOp((h) => h.prune(before)).catch((err) => console.warn('[plaudr] Verlauf nicht aufgeräumt', err));
+}
 let identity: Identity | null = null;
 let tabLocked = false;
 /** Ein Beitritt hat in dieser Seite begonnen (höchstens einer je Seitenaufruf, auch während er noch lädt). */
@@ -265,6 +284,38 @@ async function join(secret: string): Promise<void> {
     fetchIceServers(TURN_URL),
     deriveRoom(secret),
   ]);
+  // Verlauf (Entwurf Chat-Verlauf): Nachrichten und beendete Übertragungen dieses Raums mitschreiben. Ein Fehler
+  // meldet sich einmal je Gespräch im Chat, das Gespräch läuft weiter.
+  const recorded = new Set<string>();
+  let historyFailed = false;
+  const record = (e: HistoryEntry) => {
+    if (!loadPrefs().history) return;
+    recorded.add(e.key);
+    historyReady.then((h) => h.put(e)).then(
+      () => {
+        if (historyPersisted) return;
+        historyPersisted = true;
+        void navigator.storage?.persist?.().catch(() => {});
+      },
+      (err) => {
+        if (historyFailed) return console.warn('[plaudr] Verlauf nicht gespeichert', err);
+        historyFailed = true;
+        chat.notice('Der Verlauf konnte nicht gespeichert werden.');
+      },
+    );
+  };
+  // Namen aller, die in diesem Gespräch da waren: Eine Übertragung endet oft erst, wenn der andere schon weg ist.
+  const peerNames = new Map<string, string>();
+  const nameOf = (id: string | undefined) => (id && peerNames.get(id)) || 'Unbekannt';
+  const recordedTransfers = new Set<string>();
+  const recordTransfer = (v: TransferView) => {
+    if (recordedTransfers.has(v.id)) return;
+    const out = v.dir === 'out';
+    const e = transferEntry(roomId, Date.now(), v, out ? 'du' : nameOf(v.peers[0]), out && v.priv ? nameOf(v.peers[0]) : null);
+    if (!e) return;
+    recordedTransfers.add(v.id);
+    record(e);
+  };
   if (!me.persistent) view.notice('Deine Identität wird in diesem Browser nicht gespeichert.');
   if (!capture) view.notice('Kein Mikrofon: du hörst nur zu.');
   else if (!capture.processed) view.notice('Rauschunterdrückung und Sprachaktivierung sind in diesem Browser nicht verfügbar.');
@@ -287,7 +338,11 @@ async function join(secret: string): Promise<void> {
     refreshStage();
     settingsView?.refreshPeers();
     const before = seen.size;
-    for (const p of peers) if (p.name) seen.add(p.name);
+    for (const p of peers) {
+      if (!p.name) continue;
+      seen.add(p.name);
+      peerNames.set(p.peerId, p.name);
+    }
     if (seen.size !== before) saveRooms(notePeers(loadRooms(), secret, [...seen]));
   };
   const drone = new RoomWS(ROOMWS_CHANNEL, { url: ROOMWS_URL });
@@ -352,8 +407,26 @@ async function join(secret: string): Promise<void> {
       console.warn('[plaudr] Speichern fehlgeschlagen', err);
       chat.notice('Speichern fehlgeschlagen.');
     }),
+    onSent: (text, to, toName) =>
+      record(msgEntry(roomId, randomBase64url(9), Date.now(), { mine: true, who: 'du', priv: to !== null, toName, text })),
   });
   view.onPeerClick((id) => chat.writeTo(id));
+  // Verlauf des Raums über das neue Gespräch; was in diesem Gespräch schon gespeichert wurde, steht live da.
+  if (loadPrefs().history) {
+    const PAGE = 300;
+    const fresh = (es: HistoryEntry[]) => es.filter((e) => !recorded.has(e.key));
+    void historyReady.then(async (h) => {
+      const entries = await h.list(roomId, PAGE).catch(() => []);
+      if (left || entries.length === 0) return;
+      let oldest = entries[0].ts;
+      const more = async () => {
+        const older = await h.list(roomId, PAGE, oldest).catch(() => []);
+        if (older.length > 0) oldest = older[0].ts;
+        return fresh(older);
+      };
+      chat.history(fresh(entries), entries.length < PAGE ? null : more);
+    });
+  }
 
   // Bildschirmfreigabe (Spec §14.5): eigene und fremde Freigaben auf der Bühne. Eine fremde zählt erst, wenn der
   // Kontrollkanal „teilt“ meldet und die Spur da ist; so bleibt kein schwarzes Bild stehen.
@@ -420,7 +493,9 @@ async function join(secret: string): Promise<void> {
     onChange,
     onHello,
     onMsg: (from, m) => {
-      chat.received(mesh.peers().find((p) => p.peerId === from), m);
+      const peer = mesh.peers().find((p) => p.peerId === from);
+      chat.received(peer, m);
+      record(msgEntry(roomId, m.id, Date.now(), { mine: false, who: peer?.name || 'Unbekannt', priv: m.priv, toName: null, text: m.text }));
       sound('message');
     },
     onFile: (from, m) => transfers.onFileCtl(from, m),
@@ -444,6 +519,7 @@ async function join(secret: string): Promise<void> {
         sound('message');
       }
       chat.transfer(v);
+      recordTransfer(v);
     },
   });
   // Ohne Mikrofon oder im Modus Stumm sehen die anderen „stumm geschaltet“ (Kontrollkanal, Spec §6).
@@ -617,6 +693,13 @@ function takeBooted(): boolean {
   }
 }
 
+/** Verlauf für die Einstellungen; die Belegung zählt erst nach laufenden Löschaufträgen. */
+const historyApi = {
+  usage: () => historyPending.then(() => historyReady).then((h) => h.usage()),
+  prune: (days: number) => historyOp((h) => h.prune(Date.now() - days * DAY_MS)),
+  clearAll: () => historyOp((h) => h.clearAll()),
+};
+
 function boot(): void {
   applyTheme(loadPrefs());
   const rooms = initRoomsView({
@@ -630,7 +713,15 @@ function boot(): void {
       location.hash = createRoomSecret();
     },
     settings: () => openSettings('start'),
+    removed: (secret) => {
+      void historyOp(async (h) => h.clearRoom((await deriveRoom(secret)).roomId)).catch((err) =>
+        console.warn('[plaudr] Verlauf des Raums nicht gelöscht', err),
+      );
+    },
   });
+  // Verlauf aufräumen: beim Start und danach einmal täglich.
+  pruneHistory();
+  setInterval(pruneHistory, DAY_MS);
   $('lobby-back').onclick = () => {
     location.hash = '';
   };
@@ -662,6 +753,7 @@ function boot(): void {
     pttShortcut: () => platform?.pttShortcut ?? null,
     muteShortcut: () => platform?.muteShortcut ?? null,
     autostart: () => platform?.autostart ?? null,
+    history: () => historyApi,
     back: () => {
       closeSettings();
       if (returnTo === 'call') {

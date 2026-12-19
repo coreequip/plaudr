@@ -191,6 +191,7 @@ section.settings { padding: 0; gap: 0; }
 .set-text { font-size: 0.85rem; }
 .set-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; }
 .set-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+label.set-row:has(select) { align-items: center; font-size: 0.8rem; }
 .set-label { font-size: 0.8rem; }
 .set-value { font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 .set-field .set-value { font-size: 0.8rem; }
@@ -326,7 +327,7 @@ button.link-button { align-self: flex-start; min-height: 36px; padding: 0; borde
 .msg.mine .msg-name { color: var(--accent); }
 .msg-tag { color: var(--accent); }
 .msg { position: relative; padding: 6px 8px; border-radius: 8px; }
-.msg:nth-child(odd) { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.msg:nth-child(odd of .msg) { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 /* „Kopieren“ erscheint beim Darüberfahren, per Tastatur oder nach einem Tippen; es liegt über der Nachricht, damit nichts springt. */
 .msg-copy { position: absolute; top: 3px; right: 6px; height: 22px; padding: 0 10px; border-radius: 6px; font-size: 0.75rem; background: var(--card); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
 .msg.tapped .msg-copy, .msg:focus-within .msg-copy { opacity: 1; pointer-events: auto; }

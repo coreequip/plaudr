@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { accentFor, contrast } from './theme';
 import { acceleratorFrom } from '../platform/shortcut';
-import { DEFAULT_HUE, previewColors, pttInvalid, wordsLine } from './settings-view';
+import { DEFAULT_HUE, historyUsageText, previewColors, pruneDays, pttInvalid, wordsLine } from './settings-view';
 
 describe('Einstellungen', () => {
   it('setzt die vier Wörter mit Mittelpunkt zusammen', () => {
@@ -35,5 +35,13 @@ describe('Einstellungen', () => {
     expect(acceleratorFrom({ ...k, metaKey: true }, 'windows')).toBe('Super+KeyP');
     expect(acceleratorFrom(k, 'windows')).toBeNull();
     expect(acceleratorFrom({ ...k, code: 'F13', key: 'F13' }, 'windows')).toBe('F13');
+  });
+  it('Belegung des Verlaufs: Größe und Räume, Singular, leer', () => {
+    expect(historyUsageText({ bytes: 34 * 1024 * 1024, rooms: 6 })).toBe('Belegt: 34 MB in 6 Räumen');
+    expect(historyUsageText({ bytes: 1536, rooms: 1 })).toBe('Belegt: 1,5 KB in 1 Raum');
+    expect(historyUsageText({ bytes: 0, rooms: 0 })).toBe('Noch kein Verlauf gespeichert.');
+  });
+  it('„Älter als N Tage löschen“ folgt der Auswahl, bei „nie“ 30', () => {
+    expect([7, 30, 90, 0].map((d) => pruneDays(d as 7 | 30 | 90 | 0))).toEqual([7, 30, 90, 30]);
   });
 });
